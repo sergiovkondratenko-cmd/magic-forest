@@ -1,0 +1,251 @@
+// Structural footprints are the four survey corners in the approved atlas.
+// u goes across the road, v from its northern bank to the southern one.
+// Geometry and collision surfaces share the same bilinear projection.
+import * as THREE from 'three';
+
+const mix = (a,b,t) => a + t*(b-a);
+const up = new THREE.Vector3(0,1,0);
+
+function frame([a,b,c,d]) {
+  function point(u,v,h=0) {
+    return new THREE.Vector3(
+      mix(mix(a[0],b[0],u),mix(d[0],c[0],u),v), h,
+      -mix(mix(a[1],b[1],u),mix(d[1],c[1],u),v)
+    );
+  }
+  function inverse(x,y) {
+    let u=.5, v=.5;
+    for (let i=0; i<3; i++) {
+      const ux=mix(b[0]-a[0],c[0]-d[0],v), uy=mix(b[1]-a[1],c[1]-d[1],v);
+      const vx=mix(d[0]-a[0],c[0]-b[0],u), vy=mix(d[1]-a[1],c[1]-b[1],u);
+      const dx=x-mix(a[0],d[0],v)-u*ux, dy=y-mix(a[1],d[1],v)-u*uy;
+      const det=ux*vy-uy*vx;
+      u+=(dx*vy-dy*vx)/det;
+      v+=(dy*ux-dx*uy)/det;
+    }
+    return [u,v];
+  }
+  return {point, inverse};
+}
+
+// One batch per structure; strokes, end grain and ropes are also 3-D.
+function batch() {
+  const coords=[], colors=[], indices=[];
+  function face(a,b,c,d,tint) {
+    const i=coords.length/3;
+    const col=new THREE.Color(tint);
+    for(const p of d?[a,b,c,d]:[a,b,c]) {
+      coords.push(p.x,p.y,p.z);
+      colors.push(col.r,col.g,col.b);
+    }
+    indices.push(i,i+1,i+2);
+    if (d) indices.push(i,i+2,i+3);
+  }
+  function prism(bottom,top,tint) {
+    face(...bottom,tint);
+    face(...top,tint);
+    for(let i=0;i<4;i++) {
+      const j=(i+1)%4;
+      face(bottom[i],bottom[j],top[j],top[i],tint);
+    }
+  }
+  function limb(a,b,r,tint,r2=r,n=7,cap=tint) {
+    const axis=b.clone().sub(a).normalize();
+    const side=new THREE.Vector3().crossVectors(Math.abs(axis.y)>.95 ? new THREE.Vector3(1,0,0) : up,axis).normalize();
+    const other=new THREE.Vector3().crossVectors(side,axis);
+    let p,q;
+    for(let i=0;i<=n;i++) {
+      const ang=2*Math.PI*i/n;
+      const radial=side.clone().multiplyScalar(Math.cos(ang)).addScaledVector(other,Math.sin(ang));
+      const v=a.clone().addScaledVector(radial,r), w=b.clone().addScaledVector(radial,r2);
+      if(i) {
+        face(p,v,w,q,tint);
+        face(a,v,p,null,cap);
+        face(b,q,w,null,cap);
+      }
+      p=v; q=w;
+    }
+  }
+  function flush(parent,id) {
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    const mesh=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+    mesh.name='structure-'+id;
+    mesh.userData.site=id;
+    parent.add(mesh);
+  }
+  return {face,prism,limb,flush};
+}
+
+export function buildBridges(c) {
+  const decks=[];
+  for(const f of c.layers.structure) {
+    const id=Number(f.properties.link), ring=f.geometry.coordinates[0];
+    const {point:p,inverse}=frame(ring), s=c.scale(id);
+    const random=c.rng(1600+id), pick=items=>items[Math.floor(random()*items.length)];
+    const {limb,prism,flush,face}=batch();
+    const xy=(u,v)=>{const q=p(u,v); return [q.x,-q.z]};
+    const dirt=(u,v)=>c.base(...xy(u,v));
+    function solid(a,b,r) {
+      const dx=b.x-a.x, dy=a.z-b.z;
+      c.box((a.x+b.x)/2,-(a.z+b.z)/2,Math.hypot(dx,dy)/2,r,Math.atan2(dy,dx));
+    }
+    function block(u0,u1,v0,v1,low,high,tint) {
+      const layer=h=>[[u0,v0],[u1,v0],[u1,v1],[u0,v1]].map(([u,v])=>p(u,v,typeof h==='number'?h:h(v,u)));
+      prism(layer(low),layer(high),tint);
+    }
+    const wood=['#965937','#ae7042','#b47c4b','#835332','#a66635'];
+    const chalk=['#cbab76','#aa916b','#c6a574','#d1b989','#c2a579','#af966e'];
+    if(id===10 || id===12) {
+      const big=id===10;
+      const north=Math.max(.1,dirt(.5,0))+.14, south=Math.max(.1,dirt(.5,1))+.14;
+      // Sloped endpoints merge into the path at its exact elevation.
+      const deck=v=>mix(north,south,v)+(big?16:1.5)*s*4*v*(1-v);
+      decks.push({ring,inverse,deck});
+      for(const u of big?[.032,.968]:[.024,.976]) solid(p(u,0),p(u,1),big?1.75:.52);
+      if(big) {
+        // Masonry arch, including the dark intrados and a full ring of
+        // wedge-shaped voussoirs on each face.
+        const under=v=>{
+          const k=(v-.5)/.31;
+          return k*k<=1 ? -1+14*s*Math.sqrt(1-k*k) : -8;
+        };
+        const breaks=[0,.1,.189,.19];
+        for(let i=1;i<=28;i++)breaks.push(.5-.31*Math.cos(i*Math.PI/28));
+        breaks.push(.811,.90,1);
+        for(let i=1;i<breaks.length;i++)block(.003,.997,breaks[i-1],breaks[i],under,deck,'#786146');
+        for(const sign of [-1,1]){
+          const edge=t=>(sign===1?1:0)+t*sign;
+          // Rubble coursing below the rail.
+          for(let row=0;row<5;row++){
+            const high=v=>deck(v)-row*3.5*s;
+            const low=v=>Math.max(high(v)-3.28*s,under(v)+.2);
+            for(let i=0;i<18;i++){
+              const l=Math.max(0,(i-(row%2)*.5)/17), r=Math.min(1,(i+1-(row%2)*.5)/17-.002);
+              if(l>=r || low(l)>=high(l) || low(r)>=high(r))continue;
+              block(edge(-.005),edge(.004+random()*.006),l,r,low,high,pick(chalk));
+            }
+          }
+          for(let j=0;j<17;j++) {
+            function stone(t,rad,w) {
+              const angle=Math.PI*t/17;
+              return p(edge(w),.5-(.31+.032*rad)*Math.cos(angle),-1+(14+3.3*rad)*s*Math.sin(angle));
+            }
+            const wedge=w=>[stone(j+.025,0,w),stone(j+.975,0,w),stone(j+.975,1,w),stone(j+.025,1,w)];
+            prism(wedge(-.01),wedge(.025),j===8?'#e3c68f':pick(chalk));
+          }
+          const z=h=>v=>deck(v)+h*s;
+          for(let i=0;i<19;i++){
+            const v=i/19,w=(i+1)/19;
+            block(edge(-.065),edge(0),v,w,z(-.14),z(4.1),'#857254');
+            for(let k=0;k<2;k++){
+              const l=Math.max(0,v-k/38),r=(i===18?1:w-k/38)-.0015;
+              block(edge(-.068),edge(.006),l,r,z(k*2),z(k*2+1.92),pick(chalk));
+            }
+            block(edge(-.078),edge(.019),v,w-.001,z(4),z(4.82),'#d4b377');
+          }
+        }
+        // Warm worn paving, staggered joints. Base follows the same curve.
+        for(let i=0;i<32;i++){
+          const v=i/32,w=(i+1)/32;
+          block(.06,.94,v,w,t=>deck(t)-.75,deck,'#9d835e');
+          for(let j=0;j<=8;j++){
+            const u=.067+(j-(i%2)*.5)*.10825;
+            const a=Math.max(.067,u),b=Math.min(.933,u+.1067);
+            if(a>=b)continue;
+            const h=.07+random()*.03;
+            block(a,b,v,w-.00085,deck,t=>deck(t)+h,pick(['#cba771','#d3af79','#d5b77f','#cead78']));
+          }
+        }
+      } else {
+        for(const u of [.035,.5,.965]){
+          for(let j=0;j<5;j++)block(u-.024,u+.024,j/5,(j+1)/5,v=>deck(v)-2,v=>deck(v)-.65,'#67412b');
+          for(const v of [.115,.885])limb(p(u,v,-5),p(u,v,deck(v)-.3),.95,'#674128',.85);
+        }
+        for(let i=0;i<37;i++){
+          const l=i/37,r=(i+1)/37-.001;
+          block(0,1,l,r,v=>deck(v)-.8,deck,pick(['#bc8951','#c6945c','#c38543','#ad713b']));
+          for (const u of [.071,.929]) {
+            const v=(l+r)/2;
+            limb(p(u,v,deck(v)-.08),p(u,v,deck(v)+.04),.135,'#54311f',.11,5);
+          }
+          for(let j=0;j<2;j++){
+            const u=.1+random()*.59,v=l+.004+random()*(r-l-.006);
+            face(p(u,v,deck(v)+.02),p(u+.15,v+.0008,deck(v)+.02),p(u+.07,v+.0022,deck(v)+.02),null,'#9c653f');
+          }
+        }
+        for(const u of [.024,.976]) for(let i=0;i<=9;i++){
+          const t=i/9;
+          block(u-.017,u+.017,t-.008,t+.008,v=>deck(v)-1,v=>deck(v)+6.15*s,'#885532');
+          block(u-.022,u+.022,t-.01,t+.01,v=>deck(v)+5.95*s,v=>deck(v)+6.27*s,'#c28e53');
+          if(i)for(const z of [2.8,5.55])block(u-.014,u+.014,(i-1)/9,t,v=>deck(v)+(z-.26)*s,v=>deck(v)+(z+.26)*s,'#a66a37');
+        }
+      }
+    }
+    if(id===8){
+      // A wide irregular pile of branches built against the two shores.
+      solid(p(.5,0),p(.5,1),14);
+      const crest=(v,u)=>Math.max(0,dirt(u,v))+(2.2+1.3*Math.sin(v*19)**2)*s;
+      for(let j=0;j<28;j++){
+        const a=j/28,b=(j+1)/28;
+        for(const u of [.04,.5]){
+          block(u,u+.46,a,b,-4,(v,t)=>crest(v,t)-Math.abs(.5-t)*4*s,pick(['#62462a','#745533','#654631']));
+        }
+      }
+      for(let i=0;i<500;i++){
+        const l=random()*.94,r=Math.min(1,l+.052+random()*.158);
+        const u=.06+random()*.88,v=THREE.MathUtils.clamp(u+random()*.66-.33,.02,.98);
+        const h=random()*1.8*s;
+        const a=p(u,l,crest(l,u)-Math.abs(u-.5)*4*s+h);
+        const b=p(v,r,crest(r,v)-Math.abs(v-.5)*4*s+h);
+        const rad=(.28+random()*.56)*s;
+        limb(a,b,rad,pick(wood),rad*.74,5,'#ceab75');
+        if(i%5===0)limb(a.clone().lerp(b,.56),b.clone().add(new THREE.Vector3(random()*5-2,2.1*s,2)),rad*.54,'#735237',.09,4);
+      }
+    }
+    if(id===14){
+      // Whole unsawn logs and paired rope turns, like illustration 13.
+      const base=Math.max(0,dirt(.5,.5),...ring.map(([x,y])=>c.base(x,y)));
+      const count=5,rad=1.69,level=base+rad*s;
+      for(let i=0;i<count;i++){
+        const v=(i+.5)/count;
+        const a=p(random()*.024,v,level),b=p(.98+random()*.02,v,level);
+        limb(a,b,rad*s,pick(wood),rad*s,12,'#d6a25d');
+        for(const t of [.17,.20,.80,.83]) {
+          limb(a.clone().lerp(b,t),a.clone().lerp(b,t+.024),(rad+.12)*s,'#e3c884',(rad+.12)*s,10);
+        }
+        for (const [end,other] of [[a,b],[b,a]]) {
+          for(let j=1;j<=4;j++){
+            const from=end.clone().lerp(other,-.001*j);
+            limb(from,end,rad*s*(1-.19*j),j%2?'#b27843':'#e9b869',rad*s*(1-.19*j),10);
+          }
+        }
+      }
+      decks.push({ring,inverse,deck:()=>level+rad*s});
+    }
+    if(id===36){
+      // Lifted on its eastern hinge, with a child-height clear passage.
+      const ground=dirt(.975,.5), axle=ground+7.25*s;
+      const post=(u,b,h,col)=>block(u-.036,u+.036,.20,.80,b,h,col);
+      post(.96,ground-1,axle+1.2*s,'#83532f');
+      post(.96,axle-.6*s,axle+1.4*s,'#dbac51');
+      solid(p(.96,.24),p(.96,.76),1.18);
+      const arm=t=>p(.96-.76*t,.86,axle+Math.max(16,18*s)*t);
+      for(let i=0;i<11;i++)limb(arm(i/11),arm((i+1)/11),.63*s,i%2?'#fce9ac':'#c54421',.63*s,10);
+      limb(p(.96,.35,axle),p(.96,1.13,axle),.38*s,'#583522',.38*s,10);
+    }
+    flush(c.group,id);
+  }
+  return {
+    walk(x,y) {
+      for(const {ring,inverse,deck} of decks){
+        if(!c.inside(x,y,ring))continue;
+        const [u,v]=inverse(x,y);
+        return deck(v,u);
+      }
+    }
+  };
+}

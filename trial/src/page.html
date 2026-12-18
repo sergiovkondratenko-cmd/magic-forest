@@ -1,0 +1,51 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#17382e"><link rel="icon" href="data:,"><title>Лес Волшебных Зверей · Прогулка</title>
+<style>/*STYLE*/</style></head><body>
+<canvas id="view" aria-label="Трёхмерный лес. Потяните, чтобы осмотреться."></canvas>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="pine" viewBox="0 0 48 48"><circle cx="32" cy="13" r="6" fill="currentColor" stroke="none"/><path d="M7 35h15L18 29h3l-5-7h2l-5-9-5 9h2l-5 7h3l-4 6Zm16 3h19l-6-8h3l-9-14-8 14h3l-5 8z" fill="currentColor" stroke="none"/><path d="M14 35v4m16-2v4"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Zm6-2v16m6-14v16"/></symbol>
+<symbol id="adjust" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10m-18 6h11m5 0h2M3 18h5m5 0h8"/><circle cx="8.5" cy="6" r="2.3"/><circle cx="16.5" cy="12" r="2.3"/><circle cx="10.5" cy="18" r="2.3"/></symbol>
+<symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3.1 3.1 0 1 1 4.7 2.7c-1.5.9-1.7 1.1-1.7 2.3m0 2.7v.25"/></symbol>
+<symbol id="bird" viewBox="0 0 24 24"><path d="M3 21 17 7M7 17c-.7-3-1.4-5.5.6-7.6l5.5-5.5a5 5 0 0 1 7 7l-3 3h-4l1.7 1.6-1.7 1.6c-1.5 1.4-4 .9-6.1-.1Z"/></symbol>
+<symbol id="foot" viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m7 21 4-6 2-7-4 2-2 4m5-5 3 3 4 1m-8 2 4 2 1 4"/></symbol>
+<symbol id="pin" viewBox="0 0 24 24"><path d="M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13Z"/><circle cx="12" cy="9" r="3"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+<header><div class="seal"><svg><use href="#pine"/></svg></div><div><h1>Лес Волшебных Зверей</h1><div id="place"><svg><use href="#pin"/></svg><span id="location"></span></div></div></header>
+<nav><button class="glass" id="map" title="Карта местности (M)"><svg><use href="#book"/></svg><span>Карта</span></button><button class="glass" id="tune" aria-label="Настройки" title="Настройки"><svg><use href="#adjust"/></svg></button><button class="glass" id="help" aria-label="Управление" title="Управление"><svg><use href="#question"/></svg></button></nav>
+<button id="angle" class="glass" hidden>Под воду</button>
+<div id="dot"></div>
+<div id="modes" class="glass"><button id="walk"><svg><use href="#foot"/></svg>Пешком</button><button id="fly"><svg><use href="#bird"/></svg>Полёт</button></div>
+<div id="tip" class="glass"><span><b>W A S D</b> движение</span><span>Тяните для обзора</span><span id="flytip"><b>Q E</b> высота</span><span><b>F</b> режим</span></div>
+<button id="mini" title="Карта и переходы" aria-label="Открыть карту"><canvas id="radar" width="360" height="360"></canvas></button>
+<div id="stick"><i></i></div>
+<div id="height"><button class="glass" id="up" aria-label="Вверх">↑</button><button class="glass" id="down" aria-label="Вниз">↓</button></div>
+<div id="toast" role="status"></div>
+<dialog id="atlas">
+ <div class="head"><h2>Карта Леса</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <div class="atlaslayout">
+  <section><div id="chart"><canvas id="paper" width="1536" height="1224"></canvas><div id="spots"></div></div>
+  <div class="row"><small>Выберите место для перехода</small><button id="above">Строго сверху</button></div></section>
+  <section class="list"><input id="query" placeholder="Найти место…" type="search" aria-label="Поиск по карте"><div id="places"></div></section>
+ </div>
+</dialog>
+<dialog id="options">
+ <div class="head"><h2>Настройки мира</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <p>Размеры предварительные. Географические координаты остаются на месте.</p>
+ <div id="sliders"></div><label for="object">Отдельный объект</label><select id="object"></select><div id="individual"></div>
+ <div class="row"><button id="reset">Сбросить</button><button class="solid close">Готово</button></div>
+</dialog>
+<dialog id="instructions">
+ <div class="head"><h2>Как исследовать лес</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <p>Откройте карту и выберите одно из 36 мест. Чтобы осмотреть полый холм, выберите № 20 и идите прямо от просеки. Вход в пещеру — № 35, брод — № 16.</p>
+ <p>У мест № 2, 7, 20, 30 и 35 под названием появится кнопка смены ракурса. У Дома Бобра № 7 нажмите «Под воду», чтобы рассмотреть вход. В полёте опускайтесь к воде клавишей Q или кнопкой ↓.</p>
+ <p><strong>Пешком.</strong> Глаза Кати на высоте 1,10 м. Идите клавишами WASD или стрелками. Shift ускоряет шаг. Для обзора тяните мышью. Клавиша L включает обзор без нажатия, Esc освобождает мышь.</p>
+ <p><strong>Полёт.</strong> F переключает режим. Клавиши движения перемещают камеру горизонтально. Колесо мыши или Q и E меняют высоту. При посадке выбирается ближайшее свободное место.</p>
+ <p><strong>На телефоне.</strong> Слева внизу — джойстик. Ведите пальцем по миру для обзора. В полёте справа появятся кнопки высоты.</p>
+ <p><strong>M</strong> — карта, <strong>R</strong> — общий вид, <strong>H</strong> — скрыть управление. Двойное касание возвращает скрытую панель.</p>
+ <button class="solid close">Понятно</button>
+</dialog>
+<div id="loading"><svg><use href="#pine"/></svg><h2>Лес Волшебных Зверей</h2><span>Готовим тропинки…</span></div>
+<script>/*SCRIPT*/</script></body></html>

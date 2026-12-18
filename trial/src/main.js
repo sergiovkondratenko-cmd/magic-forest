@@ -1,0 +1,220 @@
+import * as T from 'three'
+import {sky} from './sky.js'
+import {names} from './geo.js'
+import {initAtlas} from './atlas-ui.js'
+import {clamp,createWalker} from './movement.js'
+import {makeWorld,defaults,groups} from './world.js'
+
+const $=id=>document.getElementById(id),canvas=$('view'),body=document.body
+function error(msg){
+ $('loading').hidden=false
+ $('loading').querySelector('span').textContent=msg
+}
+function game(){
+ const coarse=matchMedia('(pointer:coarse)').matches
+ const gl=canvas.getContext('webgl2',{antialias:!coarse,alpha:false,powerPreference:'high-performance'})
+ if(!gl)return error('Откройте страницу в современном Safari или Chrome с включённым WebGL 2.')
+ const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false})
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();error('Графика приостановлена. Возвращаемся в лес…')})
+ canvas.addEventListener('webglcontextrestored',()=>location.reload())
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.11,5000),setSky=sky(scene)
+ function resize(){
+  renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1.42:1.7,Math.sqrt(2400000/(innerWidth*innerHeight))))
+  renderer.setSize(innerWidth,innerHeight,false)
+  camera.aspect=innerWidth/innerHeight
+  camera.fov=camera.aspect<1?79:64
+  camera.updateProjectionMatrix()
+ }
+ resize();window.addEventListener('resize',resize)
+ const settings=defaults(),store='forest.atlas02.settings.1'
+ try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
+ const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
+ // Bake the static forest shadow once per change rather than once per frame.
+ const ortho=new T.OrthographicCamera(-1100,1100,1050,-1050,1,3500)
+ ortho.position.set(768,1650,-612);ortho.lookAt(768,0,-612)
+ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false
+ function bake(){
+  for(const [key,{group}] of Object.entries(world.systems))group.traverse(o=>{
+   if(o.isMesh&&!o.material.transparent){
+    o.receiveShadow=true;o.castShadow=key!=='ground'
+   }
+  })
+  setSky(ortho);world.update(ortho,0)
+  renderer.shadowMap.needsUpdate=true
+  const rt=new T.WebGLRenderTarget(1,1)
+  renderer.setRenderTarget(rt);renderer.render(scene,ortho);renderer.setRenderTarget(null);rt.dispose()
+ }
+ bake()
+ const pressed=new Set(),axes={forward:0,right:0,lift:0}
+ let modal=null,timer,drag,stick
+ function tip(msg){
+  $('toast').textContent=msg;$('toast').classList.add('show')
+  clearTimeout(timer);timer=setTimeout(()=>$('toast').classList.remove('show'),2300)
+ }
+ function ui(){
+  body.classList.toggle('ground',!p.flight)
+  for(const id of ['walk','fly']){
+   const active=(id==='fly')===p.flight
+   $(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',active)
+  }
+ }
+ function switchMode(fly){
+  if(p.flight===fly)return
+  player.mode(fly);ui();tip(fly?'Полёт · свободная камера':'Пешком · высота глаз 110 см')
+ }
+ function stop(){
+  pressed.clear();drag=stick=null
+  axes.right=axes.forward=axes.lift=0;$('stick').firstChild.style.transform=''
+ }
+ function close(){modal?.close();modal=null;stop()}
+ function show(id){
+  close();document.exitPointerLock?.()
+  modal=$(id)
+  if(id==='atlas'){$('query').value='';$('query').oninput()}
+  modal.showModal();modal.querySelector('button').focus();redraw()
+ }
+ for(const d of document.querySelectorAll('dialog')){
+  d.oncancel=e=>{e.preventDefault();close()}
+  d.onclick=e=>{if(e.target.closest('.close'))close()}
+  d.onpointerdown=e=>{
+   const b=d.getBoundingClientRect()
+   if(e.target===d&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))close()
+  }
+ }
+ const go=id=>{close();player.visit(+id);ui();tip(names[id])}
+ $('angle').onclick=()=>{player.otherView();ui();$('toast').classList.remove('show')}
+ const redraw=initAtlas(player,go)
+ $('above').onclick=()=>{close();player.top(camera.aspect,camera.fov);ui()}
+ $('map').onclick=$('mini').onclick=()=>show('atlas')
+ $('help').onclick=()=>show('instructions')
+ $('tune').onclick=()=>show('options')
+ $('walk').onclick=()=>switchMode(false)
+ $('fly').onclick=()=>switchMode(true)
+ function refresh(part){
+  world.rebuild(part);bake()
+  if(!p.flight){
+   const [x,y,h]=world.nearest(p.x,p.y);p.x=x;p.y=y;p.z=h+player.eye()
+  }else if(p.selected===19)player.visit(19)
+  try{localStorage.setItem(store,JSON.stringify(settings))}catch{}
+ }
+ const sizeLabels={4:'Дома деревни',5:'Деревянные ворота',6:'Деревянный забор',10:'Большой мост · свод',12:'Маленький мостик · свод',19:'Грибы на вершине',20:'Деревья на холме',21:'Цветы на поляне',24:'Деревья и пни на просеке',28:'Плодовые деревья',35:'Вход и полость пещеры'}
+ const select=$('object')
+ for(const i of Object.values(groups).flat().sort((a,b)=>a-b)){
+  select.add(new Option(i+' · '+(sizeLabels[i]||names[i]),i))
+ }
+ function slider(el,label,key,lo,hi,step,val,callback){
+  const out=document.createElement('output'),input=document.createElement('input'),caption=document.createElement('label')
+  input.id=key;caption.htmlFor=key;caption.textContent=label;caption.append(out)
+  Object.assign(input,{type:'range',min:lo,max:hi,step,value:val})
+  input.oninput=()=>out.textContent=key==='unit'?Math.round(input.value*1536)+' × '+Math.round(input.value*1224)+' м':Math.round(input.value*100)+' %'
+  input.oninput()
+  input.onchange=()=>callback(+input.value)
+  $(el).append(caption,input)
+ }
+ function individual(){
+  const id=+select.value,group=Object.keys(groups).find(g=>groups[g].includes(id))
+  $('individual').replaceChildren()
+  slider('individual','Размер','size',.75,group==='homes'?1.25:1.45,.05,settings.sizes[id]||1,v=>{settings.sizes[id]=v;refresh(group)})
+ }
+ function options(){
+  $('sliders').replaceChildren()
+  for(const [key,label,min,max,step,part] of [
+   ['unit','Территория',.12,.23,.01,'unit'],['relief','Высота холма и скал',.65,1.50,.05,'land'],['density','Густота леса',.3,1.65,.05,'plants']
+  ])slider('sliders',label,key,min,max,step,settings[key],v=>{settings[key]=v;refresh(part)})
+  individual()
+ }
+ select.onchange=individual
+ $('reset').onclick=()=>{Object.assign(settings,defaults());refresh('all');options()}
+ options()
+ window.addEventListener('blur',stop)
+ window.addEventListener('keydown',e=>{
+  if(e.metaKey||e.altKey||e.ctrlKey)return
+  if(modal){
+   if(e.code==='KeyM'&&modal===$('atlas')&&e.target!==$('query'))close()
+   return
+  }
+  const key=e.code
+  if(key.startsWith('Arrow')||key==='Space')e.preventDefault()
+  pressed.add(key)
+  if(e.repeat)return
+  if(key==='KeyF')switchMode(!p.flight)
+  if(key==='KeyM')show('atlas')
+  if(key==='KeyH')body.classList.toggle('clean')
+  if(key==='KeyR'){player.overview();ui()}
+  if(key==='KeyL'&&canvas.requestPointerLock)canvas.requestPointerLock()?.catch?.(()=>tip('Для обзора тяните мышью'))
+ })
+ window.addEventListener('keyup',e=>pressed.delete(e.code))
+ canvas.oncontextmenu=e=>e.preventDefault()
+ canvas.ondblclick=()=>body.classList.remove('clean')
+ let lastTap=0
+ canvas.onpointerdown=e=>{
+  if(drag||document.pointerLockElement)return
+  if(e.pointerType==='touch'){
+   if(e.timeStamp-lastTap<340)body.classList.remove('clean')
+   lastTap=e.timeStamp
+  }
+  canvas.setPointerCapture(e.pointerId)
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+ }
+ function look(x,y,s){
+  p.yaw+=x*s;p.pitch=clamp(p.pitch-y*s,-Math.PI/2,1.55)
+ }
+ document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas)look(e.movementX,e.movementY,.0026)})
+ canvas.onpointermove=e=>{
+  if(drag?.id!==e.pointerId)return
+  look(e.clientX-drag.x,e.clientY-drag.y,e.pointerType==='mouse'?.004:.006)
+  drag.x=e.clientX;drag.y=e.clientY
+ }
+ canvas.onlostpointercapture=canvas.onpointerup=e=>{if(e.pointerId===drag?.id)drag=null}
+ canvas.onwheel=e=>{
+  e.preventDefault()
+  if(p.flight)player.step(.1,0,0,clamp(-e.deltaY/70,-4,4),false)
+  else player.step(.06,clamp(-e.deltaY/32,-4,4),0,0,false)
+ }
+ const joy=$('stick')
+ function steer(e){
+  if(e.pointerId!==stick)return
+  const b=joy.getBoundingClientRect()
+  const x=e.clientX-b.x-b.width/2,y=e.clientY-b.y-b.height/2
+  const m=Math.max(36,Math.hypot(x,y))
+  axes.forward=-y/m;axes.right=x/m
+  joy.firstChild.style.transform='translate('+x*36/m+'px,'+y*36/m+'px)'
+ }
+ joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);stick=e.pointerId;steer(e)}
+ joy.onpointermove=steer
+ joy.onpointerup=joy.onlostpointercapture=()=>{stick=null;axes.right=axes.forward=0;joy.firstChild.style.transform=''}
+ for(const k of ['up','down']){
+  $(k).onpointerdown=e=>{$(k).setPointerCapture(e.pointerId);axes.lift=k==='up'?1:-1}
+  $(k).onpointerup=$(k).onlostpointercapture=()=>axes.lift=0
+ }
+ function key(...codes){return +codes.some(k=>pressed.has(k))}
+ let last=0,lastMap=-1000
+ function frame(time){
+  const dt=clamp((time-last)/1000,0,.10);last=time
+  if(modal){requestAnimationFrame(frame);return}
+  if(!modal){
+   player.step(dt,axes.forward+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),axes.right+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),axes.lift+key('KeyE','Space')-key('KeyQ'),key('ShiftLeft','ShiftRight'))
+  }
+  camera.position.set(p.x,p.z,-p.y)
+  camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
+  const near=p.z>600?5:p.z>160?.65:.11
+  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
+  setSky(camera)
+  world.update(camera,time*.001)
+  if(time-lastMap>120){
+   redraw();lastMap=time
+   const label=player.angleLabel()
+   $('angle').hidden=!label
+   if($('angle').textContent!==label)$('angle').textContent=label
+  }
+  renderer.render(scene,camera)
+  if(!$('loading').hidden)$('loading').hidden=true
+  requestAnimationFrame(frame)
+ }
+ ui();redraw()
+ if(location.hash==='#inspect')window.forest={world,player,go,camera,renderer,scene,frame,ui}
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(()=>requestAnimationFrame(()=>{
+ try{game()}catch(e){error('Не удалось открыть Лес. '+e.message);console.error(e)}
+}))
