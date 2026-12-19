@@ -1,13 +1,13 @@
-// Revision 03. The reed bed occupies the submerged northern shelf. Both
+// Revision 04. The reed bed occupies the submerged northern shelf. Both
 // clearings for the floating objects are enclosed in the same stand.
 export function wetlands(model){
   const find=(kind,id)=>model.features.find(f=>f.properties.layer===kind&&(!id||Number(f.properties.link)===id))
   const mark=(id,xy)=>{find('site',id).geometry.coordinates=xy}
   const ring=(f,a)=>{f.geometry.coordinates=[[...a,a[0]]]}
   ring(find('reeds'),[
-    [100,681.1],[134.44,697.23],[206.07,731.5],[295.17,768.44],[325,769.77],
-    [320,757],[308,749],[310,739],[292,729],[285,715],[267,711],[253,701],
-    [233,702],[223,688],[204,684],[190,666],[166,663],[153,650],[138,646],
+    [99,701],[127,719],[162,739],[210,764],[248,789],[287,808],[328,817],
+    [343,788],[328,778],[336,749],[322,737],[317,710],[295,706],[284,687],
+    [266,682],[254,689],[225,679],[213,690],[201,678],[190,666],[166,663],[153,650],[138,646],
     [124,657],[112,661]
   ])
   mark(15,[159,685])

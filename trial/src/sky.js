@@ -3,13 +3,13 @@ export function sky(scene){
  scene.background=new T.Color(0xf9efd2)
  scene.fog=new T.Fog(0xf9efd2,80,690)
  const sun=new T.DirectionalLight(0xffefce,2.38)
- sun.target.position.set(768,5,-612)
+ sun.target.position.set(840,5,-580)
  sun.position.copy(sun.target.position).add(new T.Vector3(-540,920,350))
  scene.add(sun.target)
  sun.castShadow=true
  const side=matchMedia('(pointer:coarse)').matches ? 1536 : 3072
  sun.shadow.mapSize.set(side,side)
- Object.assign(sun.shadow.camera,{left:-1020,right:1020,bottom:-980,top:980,near:50,far:2300})
+ Object.assign(sun.shadow.camera,{left:-1440,right:1440,bottom:-1420,top:1420,near:50,far:3150})
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.normalBias=.36
  sun.shadow.bias=-.00028
@@ -33,9 +33,17 @@ export function sky(scene){
  gl_FragColor=vec4(color,1.);
  #include <colorspace_fragment>
  }`})
- const sky=new T.Mesh(new T.SphereGeometry(3900,42,22),mat);sky.renderOrder=-9;scene.add(sky)
+ const sky=new T.Mesh(new T.SphereGeometry(6400,42,22),mat);sky.renderOrder=-9;scene.add(sky)
  const deep=new T.Color(0x0e384c)
- return cam=>{
+ return (cam,underground=false)=>{
+  sky.visible=!underground
+  if(underground){
+   scene.background.set(0x201824)
+   scene.fog.color.set(0x201824)
+   scene.fog.near=55;scene.fog.far=190
+   return
+  }
+  scene.background.set(0xf9efd2)
   sky.position.copy(cam.position)
   const wet=cam.position.y<0
   scene.fog.color.set(wet?0x296965:0xf9efd2)

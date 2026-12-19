@@ -17,7 +17,7 @@ function game(){
  const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false})
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();error('Графика приостановлена. Возвращаемся в лес…')})
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.11,5000),setSky=sky(scene)
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.055,8000),setSky=sky(scene)
  function resize(){
   renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1.42:1.7,Math.sqrt(2400000/(innerWidth*innerHeight))))
   renderer.setSize(innerWidth,innerHeight,false)
@@ -26,16 +26,16 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.3'
+ const settings=defaults(),store='forest.atlas02.settings.4'
  try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  // Bake the static forest shadow once per change rather than once per frame.
- const ortho=new T.OrthographicCamera(-1100,1100,1050,-1050,1,3500)
+ const ortho=new T.OrthographicCamera(-1380,1380,1220,-1220,1,3500)
  ortho.position.set(768,1650,-612);ortho.lookAt(768,0,-612)
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false
  function bake(){
   for(const [key,{group}] of Object.entries(world.systems))group.traverse(o=>{
-   if(o.isMesh&&!o.material.transparent){
+   if(o.isMesh&&!o.material.transparent&&key!=='underground'&&key!=='rabbit'){
     o.receiveShadow=true;o.castShadow=key!=='ground'
    }
   })
@@ -60,7 +60,8 @@ function game(){
  }
  function switchMode(fly){
   if(p.flight===fly)return
-  player.mode(fly);ui();tip(fly?'Летите вперёд по направлению взгляда':p.swim?'Чтобы нырнуть, смотрите вниз и плывите вперёд':'Пешком · в глубокой воде можно плыть')
+  if(!player.mode(fly))return tip('Здесь не приземлиться. Выберите свободное место.')
+  ui();tip(fly?'Летите вперёд по направлению взгляда':p.swim?'Чтобы нырнуть, смотрите вниз и плывите вперёд':'Пешком · в глубокой воде можно плыть')
  }
  function stop(){
   pressed.clear();drag=stick=null
@@ -70,7 +71,7 @@ function game(){
  function show(id){
   close();document.exitPointerLock?.()
   modal=$(id)
-  if(id==='atlas'){$('query').value='';$('query').oninput()}
+  if(id==='atlas')redraw.choose(p.under)
   modal.showModal();modal.querySelector('button').focus();redraw()
  }
  for(const d of document.querySelectorAll('dialog')){
@@ -83,8 +84,12 @@ function game(){
  }
  const go=id=>{close();player.visit(+id);ui();tip(names[id])}
  $('angle').onclick=()=>{player.otherView();ui();$('toast').classList.remove('show')}
- const redraw=initAtlas(player,go)
- $('above').onclick=()=>{close();player.top(camera.aspect,camera.fov);ui()}
+ $('shelter').onclick=()=>{player.shelter();ui();$('toast').classList.remove('show')}
+ const redraw=initAtlas(player,go,world,label=>{
+  if(!player.room(label))return tip('В этом зале нет свободного места')
+  close();ui();tip(label)
+ })
+ $('above').onclick=()=>{close();if(redraw.deep()){player.visit(35);player.otherView()}else player.top(camera.aspect,camera.fov);ui()}
  $('map').onclick=$('mini').onclick=()=>show('atlas')
  $('help').onclick=()=>show('instructions')
  $('tune').onclick=()=>show('options')
@@ -92,7 +97,12 @@ function game(){
  $('fly').onclick=()=>switchMode(true)
  function refresh(part){
   world.rebuild(part);bake()
-  if(!p.flight){
+  if(p.under||p.rabbit){
+   const h=world.support(p.x,p.y,p)
+   if(Number.isFinite(h))p.z=h+player.eye()
+   else if(p.under)player.room(world.ctx.caves.rooms[0].name)
+   else player.shelter()
+  }else if(!p.flight){
    const [x,y,h]=world.nearest(p.x,p.y);player.settle(x,y,h,p.z)
   }else if([19,22,23,29,31].includes(p.selected)){
    const alt=p.other
@@ -110,7 +120,7 @@ function game(){
   const out=document.createElement('output'),input=document.createElement('input'),caption=document.createElement('label')
   input.id=key;caption.htmlFor=key;caption.textContent=label;caption.append(out)
   Object.assign(input,{type:'range',min:lo,max:hi,step,value:val})
-  input.oninput=()=>out.textContent=key==='unit'?Math.round(input.value*1536)+' × '+Math.round(input.value*1224)+' м':Math.round(input.value*100)+' %'
+  input.oninput=()=>out.textContent=key==='unit'?Math.round(input.value*(world.ctx.W-world.ctx.X0))+' × '+Math.round(input.value*(world.ctx.H-world.ctx.Y0))+' м':Math.round(input.value*100)+' %'
   input.oninput()
   input.onchange=()=>callback(+input.value)
   $(el).append(caption,input)
@@ -201,16 +211,19 @@ function game(){
   }
   camera.position.set(p.x,p.z,-p.y)
   camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
-  const near=p.z>1150?5:p.z>160?.65:.11
+  const near=p.z>1570?2:.055
   if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
-  setSky(camera)
-  world.update(camera,time*.001)
+  setSky(camera,p.under||p.rabbit)
+  world.update(camera,time*.001,p.under,p.rabbit)
   if(time-lastMap>120){
    redraw();lastMap=time
    body.classList.toggle('swimming',!!p.swim)
    const depth=$('depth')
-   depth.hidden=p.z>=0
+   depth.hidden=p.z>=0||p.under||p.rabbit
    if(!depth.hidden)depth.textContent='Глубина '+(-p.z*settings.unit).toFixed(1).replace('.',',')+' м'
+   const action=player.extraLabel()
+   $('shelter').hidden=!action
+   if($('shelter').textContent!==action)$('shelter').textContent=action
    const label=player.angleLabel()
    $('angle').hidden=!label
    if($('angle').textContent!==label)$('angle').textContent=label

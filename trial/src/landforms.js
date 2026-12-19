@@ -1,3 +1,4 @@
+import Delaunator from 'delaunator'
 import {pineLitter} from './mycelium.js'
 import * as THREE from 'three';
 
@@ -43,6 +44,80 @@ export function hillCrack(layers,unit=.24,relief=1) {
   return rows;
 }
 
+// One seamless tile for the two ranges. Low frequency folds, fissures and
+// granular inclusions are sampled at different scales in three projections,
+// so a near-vertical cliff never stretches a plan-view texture to its summit.
+function slate(c){
+  const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+  if(typeof document==='undefined')return material;
+  const rand=c.rng(3356), size=256, data=new Uint8ClampedArray(size*size*4);
+  const mix=(a,b,t)=>a+(b-a)*t;
+  const layers=[4,8,16,32,64,128].map(n=>{
+    const grid=Float32Array.from({length:n*n},()=>rand()-.5);
+    const sample=(a,b)=>grid[(a&(n-1))+(b&(n-1))*n];
+    const smooth=t=>t*t*(3-2*t);
+    return (x,y)=>{
+      const u=x*n/size,v=y*n/size,i=Math.floor(u),j=Math.floor(v);
+      const a=smooth(u-i),b=smooth(v-j);
+      return mix(mix(sample(i,j),sample(i+1,j),a),mix(sample(i,j+1),sample(i+1,j+1),a),b);
+    };
+  });
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=(y*size+x)*4;
+    const fold=layers[0](x,y),vein=layers[1](x+15*fold,y-18*fold);
+    const rough=layers[2](x,y)+.58*layers[3](x,y)+.29*layers[4](x,y);
+    const grain=layers[5](x,y)+.74*(rand()-.5);
+    data[i]=128+158*fold+109*vein+60*rough;
+    data[i+1]=128+128*rough+97*grain;
+    data[i+2]=255*Math.max(0,1-40*Math.abs(vein+.12*rough+.018*grain));
+    data[i+3]=128+222*layers[2](x+22*vein,y-15*vein)+67*grain;
+  }
+  const tex=new THREE.DataTexture(new Uint8Array(data.buffer),size,size);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;
+  tex.needsUpdate=true;
+  material.addEventListener('dispose',()=>tex.dispose());
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.slate={value:tex};
+    const vary='varying vec3 outcrop; varying vec3 stoneNormal;\n';
+    shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\noutcrop=position; stoneNormal=normal;');
+    shader.fragmentShader=vary+`uniform sampler2D slate;
+      vec4 rockSample(vec3 p,vec3 w){
+        return texture2D(slate,p.zy)*w.x+texture2D(slate,p.xz)*w.y+texture2D(slate,p.xy)*w.z;
+      }
+    `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+      vec3 w=stoneNormal*stoneNormal;
+      w=w*w; w/=max(.001,dot(w,vec3(1.)));
+      vec3 p=outcrop;
+      p.y+=.21*p.x-.14*p.z;
+      vec4 slab=rockSample(p*vec3(.017,.006,.015),w);
+      vec4 grit=rockSample(p*vec3(.066,.097,.074),w);
+      vec3 rockShade=diffuseColor.rgb;
+      float seam=slab.b+.61*grit.b;
+      float mineral=.67*slab.r+.33*grit.r;
+      float weather=.68*grit.g+.32*slab.g;
+      float detail=.64*mineral+.36*weather;
+      float moss=smoothstep(.53,.86,.7*slab.a+.3*grit.a)
+                  *(1.-smoothstep(3.,45.,outcrop.y));
+      rockShade=mix(rockShade,vec3(.114,.143,.048),moss*.72);
+      rockShade*=mix(vec3(.81,.88,1.01),vec3(1.23,1.13,1.),mineral);
+      diffuseColor.rgb=rockShade*(.32+1.69*detail)*max(.4,1.-.54*seam);
+    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+      // Derivatives of the same height field give relief along dark joints.
+      float rockHeight=.081*detail-.032*seam;
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 rx=cross(dy,normal),ry=cross(normal,dx);
+      float det=dot(dx,rx);
+      vec3 grad=rx*dFdx(rockHeight)+ry*dFdy(rockHeight);
+      normal=normalize(normal-sign(det)*grad/max(abs(det),.00001));
+    `);
+  };
+  return material;
+}
+
 // Plan points are [atlas X, atlas Y, elevation]. Convert axes exactly once.
 export function buildLandforms(c) {
   const {layers, base, relief, unit} = c;
@@ -53,9 +128,11 @@ export function buildLandforms(c) {
   const range = v => min(1,max(0,v));
   const sq = v => v*v;
   const tau=2*PI;
-  const rockData = {positions:[],colors:[]}, rays = {positions:[],colors:[]};
+  const hillData={positions:[],colors:[]},rockData={positions:[],colors:[]};
+  const ferns={positions:[],colors:[]},rays={positions:[],colors:[]};
+  let surfaceData=hillData;
   const color = (hex,shade=1)=>new THREE.Color(hex).multiplyScalar(shade);
-  function tri(a,b,d,col,colB=col,colD=col,target=rockData) {
+  function tri(a,b,d,col,colB=col,colD=col,target=surfaceData) {
     for (const p of [a,b,d]) target.positions.push(p[0],p[2],-p[1]);
     for (const v of [col,colB,colD]) target.colors.push(v.r,v.g,v.b);
   }
@@ -69,7 +146,8 @@ export function buildLandforms(c) {
     geom.setAttribute('color',new THREE.Float32BufferAttribute(data.colors,3));
     if(data !== rays) geom.computeVertexNormals();
     const obj=new THREE.Mesh(geom,material);
-    obj.name=data===rays?'Лучи дневного света':'Холм и Чёрные скалы';
+    obj.name=data===rays?'Лучи дневного света':data===ferns?'Папоротники':data===hillData?'Холм':'Чёрные скалы';
+    if(data===ferns)obj.userData.foliage=true;
     c.group.add(obj);
   }
   // Rough asymmetric chunks embedded in the ground or wall.
@@ -95,8 +173,9 @@ export function buildLandforms(c) {
       const left=[bend[0]+sin(a)*h*.16,bend[1]-cos(a)*h*.16,bend[2]];
       const right=[bend[0]-sin(a)*h*.16,bend[1]+cos(a)*h*.16,bend[2]];
       const root=[x,y,z-.22],tone=rnd()<.5?'#518036':'#73943b';
-      tri(root,left,crown,color(tone,.75));
-      tri(root,crown,right,color(tone,.96));
+      const low=color(tone,.75),high=color(tone,.96);
+      tri(root,left,crown,low,low,high,ferns);
+      tri(root,crown,right,low,high,high,ferns);
     }
   }
 
@@ -206,8 +285,9 @@ export function buildLandforms(c) {
 
   // Two enlarged ranges and their narrow, winding defile. The west wall
   // folds around the mouth. Cut only the arch itself out of the recess.
+  surfaceData=rockData;
   const [cx,cy]=c.sites[35], caveScale=min(1.55,max(.72,c.scale(35)));
-  const halfPortal=9*caveScale, caveLen=59*caveScale;
+  const halfPortal=9*caveScale, caveLen=905-cx;
   const profile=layers.rock.find(f=>+f.properties.link===31).properties.ascent;
   const landing=base(cx,cy)+profile.at(-1)[2]*relief;
   const trail=layers.gorge[0].geometry.coordinates;
@@ -256,7 +336,7 @@ export function buildLandforms(c) {
     return max(cover,2.5+relief*(apron+rise*(175-74*cliff+highest+layersOfStone)));
   }
   const portalHeight=max(1.92/unit,13*caveScale);
-  const arch=(v)=>portalHeight*(1-.48*abs(v)**1.15-.52*abs(v)**11)*(.99+.056*sin(v*7)+.021*sin(v*24));
+  const arch=(v,height=portalHeight)=>height*(1-.48*abs(v)**1.15-.52*abs(v)**11)*(.99+.056*sin(v*7)+.021*sin(v*24));
   const darkSlate=['#38434a','#4e555b','#343d45','#494f5a','#404952','#525966'];
   for(const m of rocks){
     const loop=m.ring.slice(0,-1);
@@ -318,97 +398,114 @@ export function buildLandforms(c) {
     }
   }
 
-  // Scramble along the shoulders of overlapping rock fins. The upper
-  // shelves double back behind a tall needle that masks the entrance.
-  // Heights and collisions use the same irregular triangles as the mesh.
-  const climb=[],ledges=[];
-  const ledgeStone=()=>color(darkSlate[Math.floor(6*rnd())],.95+.32*rnd());
+  // The southern spur is a continuous, eroded talus slope. The traversable
+  // shelf is a set of samples within this surface, with no raised path, border,
+  // painted trail or steps. Render and walk share the Delaunay triangles.
+  const access=layers.gorge[0].properties.access;
+  const climb=[],ledges=new Map();
   const startZ=base(...profile[0].slice(0,2))+.04;
+  const grade=h=>mix(startZ,landing,h/profile.at(-1)[2]);
   for(let i=1;i<profile.length;i++){
     const a=profile[i-1],b=profile[i],length=hypot(a[0]-b[0],a[1]-b[1]);
-    const n=Math.ceil(length/5.5);
+    const n=Math.ceil(length/3.8);
     for(let j=0;j<n;j++){
-      const t=j/n,[x,y,h]=middle(a,b,t);
-      const z=mix(startZ,landing,h/profile.at(-1)[2]);
-      climb.push([x,y,z]);
+      const [x,y,h]=middle(a,b,j/n);
+      climb.push([x,y,grade(h)]);
     }
   }
   climb.push([cx,cy,landing]);
-  function shelfTri(a,b,d){
-    tri(a,b,d,ledgeStone());
+  const approach=c.rng(374239);
+  function nearestShelf(x,y){
+    let best=Infinity,z=0,side=0;
+    for(let i=1;i<profile.length;i++){
+      const a=profile[i-1],b=profile[i],dx=b[0]-a[0],dy=b[1]-a[1];
+      const u=x-a[0],v=y-a[1];
+      const t=range((u*dx+v*dy)/(dx*dx+dy*dy));
+      const d=sq(u-dx*t)+sq(v-dy*t);
+      if(d<best){
+        best=d;side=dy*u-dx*v;
+        z=grade(mix(a[2],b[2],t));
+      }
+    }
+    return {d:Math.sqrt(best),z,side};
+  }
+  const bounds=(x,y)=>x>756&&x<1130&&y>-280&&y<136;
+  const bank=climb.slice();
+  const width=(x,y)=>3.4+.54*sin(x*.231+y*.166)+.56*cos(y*.226-x*.175);
+  function talus(x,y,edge=false){
+    if(y>51&&x>cx)return;
+    const {d,z,side}=nearestShelf(x,y);
+    if(d>38||(!edge&&d<5.2))return;
+    const h=base(x,y),r=width(x,y);
+    const fade=range((36-d)/10);
+    const rib=sin(x*.151+y*.085)+.69*cos(y*.16-x*.167)+.36*sin(x*.33+y*.28);
+    const fault=Math.sin((x*.64+y)*.052);
+    const shelf=range((d-r-.52)/8);
+    // Crags above and below the winding line break up long sightlines.
+    const crest=side>0?37+2*d:18*Math.max(0,fault+.21)-.28*d;
+    const tooth=28*Math.max(0,rib+.3)+16*approach();
+    const rise=side>0?crest+tooth:crest+tooth*.92-.8*d;
+    const apron=range((z-startZ)/max(7,25*relief));
+    const scatter=(approach()-.55)*(.38+.74*shelf)*apron;
+    const lip=z+relief*rise*shelf*apron+scatter;
+    const elev=max(h+.02,lip);
+    const v=fade===0?h-1:mix(h-1,elev,fade);
+    bank.push([x,y,v]);
+    if(d>4.6&&d<15&&apron>.12&&approach()<.26){
+      const size=min(d-3,.8+approach()*2.3);
+      stone(x,y,v-.39,size,size*.84,size*(1.1+approach()),approach()<.27?'#687455':'#454852');
+      if(approach()<.4)fern(x,y,v,1+1.3*approach());
+    }
+  }
+  for(let i=0;i<climb.length;i++){
+    const [x,y]=climb[i],before=climb[max(0,i-1)],after=climb[min(i+1,climb.length-1)];
+    const dx=after[0]-before[0],dy=after[1]-before[1],inv=1/hypot(dx,dy);
+    for(const s of [-1,1]){
+      const r=width(x,y)*(.98+.34*approach());
+      talus(x+s*dy*inv*r,y-s*dx*inv*r,true);
+      talus(x+s*dy*inv*(r+2.8),y-s*dx*inv*(r+2.8),true);
+    }
+  }
+  for(let x=756;x<1125;x+=5)for(let y=-278;y<130;y+=5){
+    talus(x+approach()*4.7,y+approach()*4.7);
+  }
+  for(const s of [-1,1]){
+    bank.push([cx,cy+s*halfPortal,landing]);
+    for(let i=0;i<10;i++)bank.push([cx,cy+s*(halfPortal+1+i*2.3),landing+relief*(i+1)*1.6]);
+  }
+  const index=Delaunator.from(bank).triangles;
+  const bin=x=>Math.floor(x/9);
+  for(let j=0;j<index.length;j+=3){
+    const a=bank[index[j]],b=bank[index[j+1]],d=bank[index[j+2]];
+    const x=(a[0]+b[0]+d[0])/3,y=(a[1]+b[1]+d[1])/3;
+    if(nearestShelf(x,y).d>36)continue;
+    const tint=color(darkSlate[Math.floor(6*approach())],.82+approach()*.35);
+    const lichen=.32*range((sin(x*.122)+cos(y*.091))*.6);
+    tri(a,b,d,tint.lerp(color('#667045'),lichen));
     const u=b[0]-a[0],v=b[1]-a[1],w=d[0]-a[0],q=d[1]-a[1];
     const det=u*q-v*w;
-    if(abs(det)>.0001)ledges.push({a,b,d,u,v,w,q,det});
-  }
-  let prev;
-  for(let i=0;i<climb.length;i++){
-    const p=climb[i], [x,y,z]=p, before=climb[max(0,i-1)],after=climb[min(i+1,climb.length-1)];
-    const dx=after[0]-before[0],dy=after[1]-before[1],inv=1/hypot(dx,dy);
-    const t=i/(climb.length-1), apron=range((x-cx+20)/20);
-    const row=[];
-    for(const s of [-1,1]){
-      const width=mix(4.1+sin(i*.74+s)*.94+rnd()*1.55,halfPortal,apron);
-      const at=(d,h)=>[x-s*dy*inv*d,y+s*dx*inv*d,h];
-      const edge=at(width,z+(rnd()-.54)*.68*(1-apron));
-      const side=[edge];
-      for(let j=1;j<=3;j++){
-        const d=width+range(t*9)*(1-apron)*(j*1.2+.82*rnd());
-        side.push(at(d,mix(edge[2],base(x,y)-.3,j/3)));
+    if(abs(det)<1e-6)continue;
+    const face={a,b,d,u,v,w,q,det};
+    for(let ix=bin(min(a[0],b[0],d[0]));ix<=bin(max(a[0],b[0],d[0]));ix++){
+      for(let iy=bin(min(a[1],b[1],d[1]));iy<=bin(max(a[1],b[1],d[1]));iy++){
+        const key=ix+iy*1000;
+        if(!ledges.has(key))ledges.set(key,[]);
+        ledges.get(key).push(face);
       }
-      if(prev){
-        const old=prev[s];
-        shelfTri(prev.p,p,edge);
-        shelfTri(prev.p,edge,old[0]);
-        for(let j=1;j<=3;j++)quad(old[j-1],side[j-1],side[j],old[j],ledgeStone().multiplyScalar(.81-j*.06),.85+.31*rnd());
-      }
-      if(x<cx-10){
-        const d=.5+rnd()*1.24;
-        stone(edge[0],edge[1],z-d*.44,d,d*1.25,d*(1.23+rnd()),rnd()<.13?'#687451':'#454852');
-        if(rnd()<.43)fern(edge[0],edge[1],z,1.1+rnd()*2.3);
-        const q=at(width*.53,z-.25);
-        stone(...q,.35,.39,.37,'#80756a');
-      }
-      row[s]=side;
     }
-    row.p=p;
-    prev=row;
   }
-  // Seal the faces below the final landing and first step.
-  quad(prev[-1][0],prev[1][0],prev[1][3],prev[-1][3],ledgeStone());
-  // Broken slate ridges rising beside and sometimes above the climb. Their
-  // tapered profiles terminate below any nearby tread on the outside edge.
-  const fins=[[711,64,9,18,53],[728,64,8,13,79],[747,104,23,14,70],
-    [756,44,12,28,109],[771,34,12,28,137],[803,62,10,18,158],
-    [807,95,13,19,201],[841,48,9,26,193],[837,96,12,11,209],
-    [737,17,21,12,62],[686,21,24,19,37],[790,15,26,11,79],[852,61,12,11,160]];
-  for(const [x,y,w,b,h] of fins){
-    const top=2.5+h*relief;
-    let lower;
-    for(let j=0;j<=4;j++){
-      const row=[];
-      for(let i=0;i<10;i++){
-        const a=i*tau/10, f=([1.07,1,.83,.61,.31][j])*(.77+rnd()*.27);
-        const px=x+cos(a)*w*f+j*w*.046,py=y+sin(a)*b*f;
-        const z=j===0?base(x,y)-.45:top*(j*.212+rnd()*.066);
-        row.push([px,py,z]);
-      }
-      for(let i=0;i<10;i++){
-        const k=(i+1)%10;
-        if(lower)quad(lower[i],lower[k],row[k],row[i],ledgeStone().multiplyScalar(.65+.045*j),.81+.27*rnd());
-        if(j===4)tri(row[i],row[k],[x+w*.21,y-b*.09,top],ledgeStone());
-      }
-      lower=row;
+  function apronHeight(x,y){
+    if(!bounds(x,y))return;
+    for(const {a,b,d,u,v,w,q,det} of ledges.get(bin(x)+1000*bin(y))??[]){
+      const dx=x-a[0],dy=y-a[1],i=(dx*q-dy*w)/det,j=(dy*u-dx*v)/det;
+      if(i>=-1e-6&&j>=-1e-6&&i+j<1.000001)return a[2]+(b[2]-a[2])*i+(d[2]-a[2])*j;
     }
   }
   function spurAt(x,y){
-    if(x<648||x>cx||y<0||y>141)return;
-    for(const {a,b,d,u,v,w,q,det} of ledges){
-      const dx=x-a[0],dy=y-a[1];
-      if(abs(dx)>18||abs(dy)>18)continue;
-      const i=(dx*q-dy*w)/det,j=(dy*u-dx*v)/det;
-      if(i>=-1e-6&&j>=-1e-6&&i+j<1.000001)return a[2]+(b[2]-a[2])*i+(d[2]-a[2])*j;
-    }
-    if(c.distance(x,y,climb)<12&&x>climb[0][0]+2||fins.some(([a,b,w,h])=>sq((x-a)/w)+sq((y-b)/h)<1.15))return null;
+    const z=apronHeight(x,y);
+    if(z===undefined)return;
+    if(nearestShelf(x,y).d<width(x,y))return z;
+    if(z>base(x,y)+.72)return null;
   }
 
   // Jagged spurs above and to the sides of the cave arch.
@@ -418,27 +515,26 @@ export function buildLandforms(c) {
     stone(cx-1,y,landing+z,1.6+rnd()*2,1.2+rnd()*1.7,6+9*rnd(),darkSlate[Math.floor(rnd()*6)]);
   }
 
-  // Recessed chamber widens behind the natural portal. Render inward facets,
-  // a light falloff, stone shelf at the back and an unobstructed central route.
+  // The vestibule connects edge for edge to the first gallery.
+  // Both the entrance size control and the gallery share this fixed joint.
   const caveSpawn=[...climb[0].slice(0,2),...climb[4].slice(0,2)];
   const caveView=[cx-12,cy,cx+25,cy,.12,0];
   const gorgeSpawn=[...trail[67],...trail[59]];
   const gorgeView=[1360,242,1360,277,-1.55,700*relief+352];
-  const span=t=>halfPortal*(1+1.07*sq(sin(t*PI))+.11*sin(t*tau*2));
-  const ceiling=t=>1+.43*sq(sin(t*PI));
-  let previous;
+  const span=t=>mix(halfPortal,8,t)+3.7*sq(sin(t*PI))+.68*sin(t*tau*2);
+  const ceiling=t=>mix(portalHeight,13,t)+3.6*sq(sin(t*PI));
+  let portal;
   for(let j=0;j<=16;j++){
     const t=j/16, row=[],x=cx+t*caveLen;
     for(let i=0;i<=32;i++){
       const u=i/16-1;
       const y=cy+span(t)*u;
-      const z=landing+arch(u)*ceiling(t)*(1-(j===0?0:.075*rnd()));
+      const z=landing+arch(u,ceiling(t))*(1-(j===0||j===16?0:.068*rnd()));
       row.push([x,y,z]);
-      if(i>0&&j>0) quad(previous[i-1],previous[i],row[i],row[i-1],
+      if(i>0&&j>0) quad(portal[i-1],portal[i],row[i],row[i-1],
         color(darkSlate[Math.floor(rnd()*6)],.94-.54*t),.83+.26*rnd());
-      if(i>0&&j===16)tri([x,cy,landing],row[i-1],row[i],color('#332f33',.68+rnd()*.43));
     }
-    previous=row;
+    portal=row;
   }
   const entryLight=(x,y)=>{
     const t=range((x-cx)/caveLen),edge=abs(y-cy)/span(t);
@@ -467,11 +563,9 @@ export function buildLandforms(c) {
     const side=rnd()<.5?-1:1, y=cy+side*(halfPortal+1+rnd()*3),x=cx-1-rnd()*6;
     stone(x,y,landing,2.2,2.4,2+rnd()*4.4,rnd()<.2?'#69794d':'#47494c');
   }
-  for(let i=0;i<18;i++){
-    const y=cy+(rnd()-.5)*1.55*halfPortal;
-    stone(cx+caveLen-1.5-rnd()*2,y,landing,2.8,2.8,2+rnd()*5,rnd()<.35?'#785735':'#414145');
-  }
-  mesh(rockData,pineLitter(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),hx,hy,bottom,H,R));
+  mesh(rockData,slate(c));
+  mesh(ferns,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  mesh(hillData,pineLitter(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),hx,hy,bottom,H,R));
   mesh(rays,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.076,depthWrite:false,blending:THREE.AdditiveBlending}));
 
   const clearance=1.16/unit;
@@ -482,23 +576,23 @@ export function buildLandforms(c) {
       if(y<hy && abs(x-hx)<door*.72)return bottom+(r<Ri ? .16 : 0);
       return null;
     }
-    const step=spurAt(x,y);
-    if(step!==undefined)return step;
-    if(x>=cx&&x<=cx+caveLen-6){
+    if(x>=cx&&x<=cx+caveLen){
       const t=(x-cx)/caveLen;
       const v=abs(y-cy)/span(t);
-      if(abs(y-cy)<span(t)-3.6 && arch(v)*ceiling(t)*.92>1.15/unit)return landing;
+      if(abs(y-cy)<span(t)-3.6 && arch(v,ceiling(t))*.92>1.15/unit)return landing;
     }
+    const step=spurAt(x,y);
+    if(step!==undefined)return step;
     for(const m of rocks)if(contains(m,x,y))return null;
     return undefined;
   }
   function surface(x,y){
     const r=hypot(x-hx,y-hy);
     if(r<=R)return bottom+max(0,H*(1-r/R));
-    const step=spurAt(x,y);
-    if(Number.isFinite(step))return step;
     for(const m of rocks)if(contains(m,x,y))return mountain(m,x,y);
+    const step=apronHeight(x,y);
+    if(Number.isFinite(step))return max(base(x,y),step);
     return base(x,y);
   }
-  return {walk,surface,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView};
+  return {walk,surface,portal,access,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView};
 }

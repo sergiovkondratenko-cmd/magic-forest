@@ -1,6 +1,8 @@
 """Convert the effective atlas into geometry layers in a local engineering CRS."""
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 from osgeo import gdal,ogr,osr
 
@@ -14,10 +16,11 @@ for feature in model['features']:
 crs=osr.SpatialReference()
 crs.SetLocalCS('Magic Forest '+model['version'].replace('-',' '))
 crs.SetLinearUnits('atlas unit',model['metres_per_unit'])
-target=str(out/'forest.gpkg')
+# Stage the new survey beside the output. Keep the last verified
+# GeoPackage intact if a source geometry or profile fails validation.
+staging=tempfile.TemporaryDirectory(dir=out)
+target=str(Path(staging.name)/'forest.gpkg')
 driver=ogr.GetDriverByName('GPKG')
-if Path(target).exists():
-    driver.DeleteDataSource(target)
 ds=driver.CreateDataSource(target)
 
 def encode(value):
@@ -60,9 +63,15 @@ for key,value in metadata.items():
 for name,items in groups.items():
     layer=ds.GetLayerByName(name)
     assert layer.GetFeatureCount()==len(items)
+    if name in ('cave_hall','cave_tunnel','interior_route','approach','stream_axis'):
+        assert ogr.GT_HasZ(layer.GetGeomType()),name
     assert math.isclose(layer.GetSpatialRef().GetLinearUnits(),model['metres_per_unit'])
     for record,original in zip(layer,items):
         assert record.GetGeometryRef().ExportToIsoWkb()==feature_geometry(original).ExportToIsoWkb()
         for k,v in original['properties'].items():
             assert record.GetField(k)==encode(v),(name,k,record.GetField(k),v)
+assert ds.GetLayerByName('frame').GetExtent()==tuple(model['bounds'][i] for i in (0,2,1,3))
+layer=record=ds=None
+os.replace(target,out/'forest.gpkg')
+staging.cleanup()
 print('GeoPackage verified',len(groups),'layers,',len(model['features']),'features')

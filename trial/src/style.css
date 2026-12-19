@@ -42,7 +42,7 @@ dialog p{line-height:1.52}dialog h2{font-size:28px}.head,.row{justify-content:sp
 #places{overflow-y:auto;overscroll-behavior:contain}
 #places button{width:100%;justify-content:start;text-align:left;font-size:14px;line-height:1.3;height:auto;min-height:42px;border-radius:10px;padding:8px}
 #places b{color:#a45224;min-width:22px;font-size:13px}
-#chart{position:relative;aspect-ratio:1536/1224}
+#chart{position:relative;aspect-ratio:2160/1720}
 #paper{display:block;width:100%;border-radius:15px}
 #spots button{position:absolute;width:24px;height:24px;padding:0;border:1.5px solid #fdf4d7;background:var(--dark);transform:translate(-50%,-50%);font-size:11px;color:white;box-shadow:0 2px 4px #18383355}
 #spots button:hover,#spots .selected{background:var(--gold);color:#183728;z-index:3}
@@ -50,7 +50,7 @@ dialog p{line-height:1.52}dialog h2{font-size:28px}.head,.row{justify-content:sp
 input[type=search],select{background:white;border:1px solid #122b253b;border-radius:12px;width:100%;padding:10px;font-size:16px}
 label{display:block;margin-top:15px;font-weight:bold;font-size:14px}output{float:right;color:#9b5027}
 input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 0 0}
-[hidden],.clean header,.clean nav,.clean #mini,.clean #angle,.clean #depth,.clean #modes,.clean #tip,.clean #dot,.clean:before,#stick,#height,.ground:not(.swimming) #flytip{display:none!important}
+[hidden],.clean header,.clean nav,.clean #mini,.clean #actions,.clean #depth,.clean #modes,.clean #tip,.clean #dot,.clean:before,#stick,#height,.ground:not(.swimming) #flytip{display:none!important}
 @media(max-width:1050px){#tip{display:none}}
 @media(pointer:coarse),(max-width:720px){
  #tip,nav span,.seal{display:none}#map{padding:0;width:42px}
@@ -71,11 +71,24 @@ input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 
  .atlaslayout{grid-template-columns:1fr 1fr}.list{height:57vh}#chart{max-width:54vh;margin:auto}#atlas small{display:none}
 }
 
-#angle{top:calc(var(--top) + 76px);left:var(--left);height:38px;font-size:14px} #angle[hidden]{display:none}
-
-#depth{top:calc(var(--top) + 76px);left:var(--left);padding:8px 15px;font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
-#angle:not([hidden]) + #depth{top:calc(var(--top) + 122px)}
-@media(max-width:720px){
- #angle,#depth{top:calc(var(--top) + 93px)}
- #angle:not([hidden]) + #depth{top:calc(var(--top) + 138px)}
+#actions{top:calc(var(--top) + 77px);left:var(--left);display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;max-width:60vw}
+#actions>*{padding:0 15px;height:37px;font-size:14px;font-weight:600}
+#depth{display:flex;align-items:center;color:#d5f7fe;font-variant-numeric:tabular-nums;pointer-events:none}
+#shelter{color:var(--gold);border-color:#f8da8e91}
+.tabs{display:inline-flex;background:#ebe9d9;padding:4px;border-radius:22px;gap:3px;margin:0 0 15px}
+.tabs button{font-size:14px;height:32px;color:var(--dark)}
+.tabs button.active{background:var(--dark);color:white}
+#spots .cave{background:#67381b;border-color:#f4ce80}
+#spots button.selected,#spots button:hover{color:#143728;background:var(--gold)}
+@media(max-width:720px),(pointer:coarse){
+ #actions{top:calc(var(--top) + 85px);flex-direction:column;gap:6px}
+ #actions>*{font-size:13px;height:34px;padding:0 13px}
+ .tabs{margin-bottom:10px}
+ #atlas .list{height:28vh}
+}
+@media(max-height:540px) and (orientation:landscape){
+ #actions{flex-direction:row;top:calc(var(--top) + 65px)}
+ #atlas .list{height:58vh}
+ .tabs{position:absolute;top:12px;right:65px}
+ #mapTitle{font-size:20px}
 }

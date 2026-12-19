@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#17382e"><link rel="icon" href="data:,"><title>Лес Волшебных Зверей · Прогулка 03</title>
+<meta name="theme-color" content="#17382e"><link rel="icon" href="data:,"><title>Лес Волшебных Зверей · Прогулка 04</title>
 <style>/*STYLE*/</style></head><body>
 <canvas id="view" aria-label="Трёхмерный лес. Потяните, чтобы осмотреться."></canvas>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
@@ -15,8 +15,8 @@
 </svg>
 <header><div class="seal"><svg><use href="#pine"/></svg></div><div><h1>Лес Волшебных Зверей</h1><div id="place"><svg><use href="#pin"/></svg><span id="location"></span></div></div></header>
 <nav><button class="glass" id="map" title="Карта местности (M)"><svg><use href="#book"/></svg><span>Карта</span></button><button class="glass" id="tune" aria-label="Настройки" title="Настройки"><svg><use href="#adjust"/></svg></button><button class="glass" id="help" aria-label="Управление" title="Управление"><svg><use href="#question"/></svg></button></nav>
-<button id="angle" class="glass" hidden>Под воду</button>
-<div id="depth" class="glass" hidden></div>
+<div id="actions"><button id="angle" class="glass" hidden>Под воду</button>
+<button id="shelter" class="glass" hidden></button><div id="depth" class="glass" hidden></div></div>
 <div id="dot"></div>
 <div id="modes" class="glass"><button id="walk"><svg><use href="#foot"/></svg>Пешком</button><button id="fly"><svg><use href="#bird"/></svg>Полёт</button></div>
 <div id="tip" class="glass"><span><b>W A S D</b> движение</span><span>Тяните для обзора</span><span id="flytip"><b>W</b> по взгляду · <b>Q E</b> высота</span><span><b>F</b> режим</span></div>
@@ -25,10 +25,11 @@
 <div id="height"><button class="glass" id="up" aria-label="Вверх">↑</button><button class="glass" id="down" aria-label="Вниз">↓</button></div>
 <div id="toast" role="status"></div>
 <dialog id="atlas">
- <div class="head"><h2>Карта Леса</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <div class="head"><h2 id="mapTitle">Карта Леса</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <div class="tabs"><button id="surfaceMap">Лес</button><button id="deepMap">Пещера Гномов</button></div>
  <div class="atlaslayout">
-  <section><div id="chart"><canvas id="paper" width="1536" height="1224"></canvas><div id="spots"></div></div>
-  <div class="row"><small>Выберите место для перехода</small><button id="above">Строго сверху</button></div></section>
+  <section><div id="chart"><canvas id="paper" width="2160" height="1720"></canvas><div id="spots"></div></div>
+  <div class="row"><small>Выберите место</small><button id="above">Строго сверху</button></div></section>
   <section class="list"><input id="query" placeholder="Найти место…" type="search" aria-label="Поиск по карте"><div id="places"></div></section>
  </div>
 </dialog>
@@ -44,7 +45,8 @@
  <p><strong>Пешком.</strong> Войдите в озеро с берега. На глубине Катя поплывёт сама. На мелководье снова сможет идти. Брод находится у метки № 16.</p>
  <p><strong>На телефоне</strong> двигайте джойстик слева. Для обзора тяните пальцем по свободной части экрана. Стрелки справа позволяют подниматься и опускаться на месте.</p>
  <p><strong>На компьютере</strong> используйте WASD или стрелки, Shift для ускорения, F для смены режима. Q и E меняют высоту в полёте и в воде. L включает обзор без нажатия, Esc освобождает мышь.</p>
- <p>На карте 36 мест. У некоторых мест под названием появится кнопка смены ракурса. Чтобы сразу оказаться на воде, выберите № 3 и нажмите «К воде». № 20 ведёт к потайному входу в холм. № 35 переносит к подножию скал. Если захотите подсказку, нажмите «Показать вход».</p>
+ <p>На карте 36 мест. У некоторых мест под названием появляются дополнительные кнопки. У пня № 25 и рядом с дверцей № 26 нажмите «Войти в нору». У № 7 выберите «Под воду», переключитесь на «Пешком» и плывите вперёд по ходу в хатку. Можно сразу нажать «Внутрь хатки». Чтобы сразу оказаться на воде, выберите № 3 и нажмите «К воде». № 20 ведёт к потайному входу в холм. В полёте камни, древесина и стены останавливают камеру. Сквозь листву можно лететь. Сменить режим можно там, где для посадки есть место.</p>
+ <p><strong>Пещера Гномов.</strong> У № 35 можно подняться по уступам, выбрать «Показать вход» или сразу спуститься в подземелье. На карте откройте вкладку «Пещера Гномов» и выберите зал. Кнопка «К выходу» перенесёт к входу в скалах.</p>
  <p><strong>M</strong> — карта, <strong>R</strong> — общий вид, <strong>H</strong> — скрыть управление. Двойное касание возвращает скрытую панель.</p>
  <button class="solid close">Понятно</button>
 </dialog>

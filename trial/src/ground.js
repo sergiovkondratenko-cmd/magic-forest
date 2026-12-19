@@ -1,13 +1,20 @@
 import * as T from 'three'
 import Delaunator from 'delaunator'
-import {W,H,shore,layers,rng,smooth} from './geo.js'
+import {W,H,X0,Y0,shore,layers,rng,smooth} from './geo.js'
+// Local XY is anchored at the old survey origin. The expanded frame extends
+// west and south into negative coordinates; only canvas and UV space start at 0.
+const width=W-X0,height=H-Y0
+const field=(base,x,y)=>base(Math.max(X0,Math.min(W,x)),Math.max(Y0,Math.min(H,y)))
+const glPair=(x,y)=>'vec2('+x.toFixed(1)+','+y.toFixed(1)+')'
 function canvas(w,h){
  const el=document.createElement('canvas');el.width=w;el.height=h;return el.getContext('2d')
 }
 function paintTerrain(){
- const ctx=canvas(W*2,H*2),r=rng(945)
- ctx.setTransform(2,0,0,-2,0,H*2)
- ctx.fillStyle='#90b961';ctx.fillRect(0,0,W,H)
+ // Stay below a 4K texture edge and Safari's canvas memory limit.
+ const scale=matchMedia('(pointer:coarse)').matches?1.15:1.5
+ const ctx=canvas(width*scale,height*scale),r=rng(945)
+ ctx.setTransform(scale,0,0,-scale,-X0*scale,H*scale)
+ ctx.fillStyle='#89ae59';ctx.fillRect(X0,Y0,width,height)
  const draw=points=>{ctx.beginPath();for(const p of points)ctx.lineTo(...p)}
  for(const [layer,col] of Object.entries({clearing:'#b6c769',rock:'#757a60',meadow:'#abd052',orchard:'#82b74f',reeds:'#879c49',sand:'#f9dc99',village:'#c7c279',water:'#d1be87',ford:'#eee0b3'})){
   for(const f of layers[layer]){
@@ -36,29 +43,30 @@ function paintTerrain(){
  }
  // Paint broad and fine strokes as separate octaves so long views keep colour variation.
  ctx.save();ctx.resetTransform()
- for(let w of [29,84,300,1100,2690]){
+ for(let w of [37,103,362,896,1600]){
   const a=canvas(w,w),img=a.createImageData(w,w)
   for(let i=0;i<img.data.length;i+=4){
-   let v=255*r();img.data.set([v,v*.83+23,v*.56+50,255],i)
+   const v=255*r();img.data[i]=v;img.data[i+1]=v*.83+23;img.data[i+2]=v*.56+50;img.data[i+3]=255
   }
   a.putImageData(img,0,0);ctx.globalCompositeOperation='overlay';ctx.globalAlpha=w>500?.20:.25
-  ctx.drawImage(a.canvas,0,0,2*W,2*H)
+  ctx.drawImage(a.canvas,0,0,ctx.canvas.width,ctx.canvas.height)
+  a.canvas.width=a.canvas.height=1
  }
  ctx.restore()
  return ctx.canvas
 }
 function shadowCanvas(){
- const ctx=canvas(W,H),brush=canvas(64,64),g=brush.createRadialGradient(32,32,0,32,32,32)
+ const ctx=canvas(width,height),brush=canvas(64,64),g=brush.createRadialGradient(32,32,0,32,32,32)
  for(let [u,a] of [[0,1],[.38,.84],[.72,.46],[1,0]])g.addColorStop(u,'rgba(22,46,54,'+a+')')
  brush.fillStyle=g;brush.fillRect(0,0,64,64)
  const tex=new T.CanvasTexture(ctx.canvas)
  tex.colorSpace=T.SRGBColorSpace
  function draw(x,y,r,b,angle,alpha){
-  ctx.setTransform(1,0,0,-1,x,H-y);ctx.rotate(angle);ctx.globalAlpha=alpha
+  ctx.setTransform(1,0,0,-1,x-X0,H-y);ctx.rotate(angle);ctx.globalAlpha=alpha
   ctx.drawImage(brush.canvas,-r,-b,2*r,2*b)
  }
  function redraw(systems){
-  ctx.resetTransform();ctx.clearRect(0,0,W,H)
+  ctx.resetTransform();ctx.clearRect(0,0,width,height)
   for(const {shadows} of systems)for(const [x,y,r,b,tree] of shadows){
    if(tree){
     draw(x+b*.32,y+b*.2,r*1.4,r,.57,.47)
@@ -70,11 +78,74 @@ function shadowCanvas(){
  }
  return {tex,redraw}
 }
+// Tileable surface detail. Channels hold shadows and highlights for litter,
+// grains of earth and fine wet sand. These remain sharp at a child's eye
+// level without allocating a second high-resolution map of the entire forest.
+function fieldTexture(){
+ const n=512,data=new Uint8Array(n*n*4),rand=rng(2318)
+ const index=(x,y)=>(((y&511)*n)+(x&511))*4
+ for(let i=0;i<data.length;i+=4){
+  const seed=rand()-.5
+  data[i]=109+seed*115
+  data[i+1]=126+seed*69
+  data[i+2]=126+seed*105
+  data[i+3]=255
+ }
+ for(let k=0;k<24000;k++){
+  const x=n*rand(),y=n*rand(),a=rand()*Math.PI*2,len=3+rand()*14
+  const dx=Math.sin(a),dy=Math.cos(a)
+  const tone=107+rand()*136
+  for(let j=0;j<len;j++){
+   const f=j/len,bend=f*f*2.2
+   const i=index(x+j*dx+bend,y+j*dy),shadow=index(x+j*dx+bend+1,y+j*dy+2)
+   data[shadow]=data[shadow]*.72
+   data[i]=tone*(.55+.45*f)
+  }
+ }
+ // Pebbles with a lit lip and a darker edge pressed into the trail.
+ for(let k=0;k<2800;k++){
+  const x=Math.floor(n*rand()),y=Math.floor(n*rand()),r=1+4*rand()**3
+  const tone=93+rand()*88
+  for(let j=-4;j<=5;j++)for(let i=-5;i<=6;i++){
+   const radius=(i*i+j*j*1.65)/(r*r)
+   const p=index(x+i,y+j)+1
+   if(radius<=1)data[p]=tone-(i+j)*31/r
+   else if((i-1)**2+1.65*(j-1)**2<r*r)data[p]*=.57
+  }
+ }
+ const tex=new T.DataTexture(data,n,n)
+ tex.wrapS=tex.wrapT=T.RepeatWrapping
+ tex.magFilter=T.LinearFilter
+ tex.minFilter=T.LinearMipmapLinearFilter
+ tex.generateMipmaps=true;tex.anisotropy=4;tex.needsUpdate=true
+ return tex
+}
 function makeGround(c,map,ao,time){
  const pts=[],rand=rng(112)
- for(let x=0;x<=W;x+=6)for(let y=0;y<=H;y+=6){
-  pts.push([x,y]);if(Math.abs(shore(x,y))<14)
-   for(let i=0;i<6;i++)pts.push([x+rand()*6,y+rand()*6])
+ // Use the original resolution around the village and fine samples near
+ // water. A coarser grid below the outer woodland saves mobile vertex work.
+ for(let x=X0;x<=W;x+=8)for(let y=Y0;y<=H;y+=8){
+  pts.push([x,y])
+  if(Math.abs(shore(x,y))<15)
+   for(let i=0;i<10;i++)pts.push([x+rand()*8,y+rand()*8])
+  else if((y>855&&x>=135&&x<=1310)||(x>=415&&x<=665&&y>=210&&y<340))
+   pts.push([x+4,y],[x,y+4],[x+4,y+4])
+ }
+ // Use three concentric strips either side of each bend to resolve the
+ // horizontal verge on both sides of the village bypass. The only ascent
+ // is the small access lane to the gate, sampled at shorter intervals.
+ for(const f of layers.road){
+  const lane=f===layers.road.at(-1)
+  if(!lane&&f.properties.level_z===undefined)continue
+  const line=f.geometry.coordinates,w=f.properties.symbol_width*.5
+  const offsets=lane?[-w-2,-w,-w/2,0,w/2,w,w+2]:[-w-2,-w,-w+2,w-2,w,w+2]
+  for(let j=1;j<line.length;j++){
+   const [x,y]=line[j-1],dx=line[j][0]-x,dy=line[j][1]-y,l=Math.hypot(dx,dy)
+   if(l===0||Math.max(y,y+dy)<855)continue
+   const n=Math.ceil(l/(lane?1.15:3.2))
+   for(let k=0;k<=n;k++)for(const offset of offsets)
+    pts.push([x+dx*k/n-offset*dy/l,y+dy*k/n+offset*dx/l])
+  }
  }
  for(const f of layers.water){
   const a=f.geometry.coordinates[0]
@@ -90,24 +161,33 @@ function makeGround(c,map,ao,time){
  // The atlas is clipped at its borders. Outside it, the last samples
  // taper to the colour of the mist, without adding new playable areas.
  for(let margin of [4,12,27,50,82,128,210]){
-  for(let y=0;y<=H;y+=3)pts.push([-margin,y],[W+margin,y])
-  for(let x=0;x<=W;x+=3)pts.push([x,-margin],[x,H+margin])
+  for(let y=Y0;y<=H;y+=5)pts.push([X0-margin,y],[W+margin,y])
+  for(let x=X0;x<=W;x+=5)pts.push([x,Y0-margin],[x,H+margin])
  }
  const tri=Delaunator.from(pts).triangles,geo=new T.BufferGeometry(),uv=[],pos=[]
- for(const [x,y] of pts){pos.push(x,c.base(Math.max(0,Math.min(W,x)),Math.max(0,Math.min(H,y))),-y);uv.push(x/W,y/H)}
+ for(const [x,y] of pts){pos.push(x,field(c.base,x,y),-y);uv.push((x-X0)/width,(y-Y0)/height)}
  // Delaunator returns clockwise triangles in Cartesian coordinates.
  for(let i=0;i<tri.length;i+=3){let a=tri[i];tri[i]=tri[i+1];tri[i+1]=a}
  geo.setIndex(new T.BufferAttribute(tri,1));geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.computeVertexNormals()
  const material=new T.MeshLambertMaterial({map,side:T.DoubleSide})
+ const soil=fieldTexture()
+ material.addEventListener('dispose',()=>soil.dispose())
  material.onBeforeCompile=s=>{
   s.uniforms.ao={value:ao}
   s.uniforms.ripples=time
+  s.uniforms.soil={value:soil}
   s.vertexShader='varying float elevation;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nelevation=position.y;')
-  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D soil; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   vec2 p=vMapUv*${glPair(width,height)}+${glPair(X0,Y0)};
+   float grass=smoothstep(-.03,.13,diffuseColor.g-diffuseColor.r);
+   vec3 grain=texture2D(soil,p/17.).rgb-.5;
+   vec3 scatter=texture2D(soil,mat2(.66,-.75,.75,.66)*p/41.).rgb-.5;
+   float litter=grass*(grain.r*.8+scatter.r*.45);
+   float earth=(1.-grass)*(grain.g*.92+scatter.g*.51+grain.b*.17);
+   diffuseColor.rgb*=1.+(litter+earth)*(1.-smoothstep(20.,145.,vViewPosition.z));
    vec4 tint=texture2D(ao,vMapUv);
    diffuseColor.rgb=mix(diffuseColor.rgb,tint.rgb,tint.a*.78);
-   vec2 p=vMapUv*vec2(1536.,1224.);
    if(elevation<0.){
     float t=ripples*.68;
     vec2 q=.88*p+sin(p.yx*.39+vec2(t,-t));
@@ -116,11 +196,10 @@ function makeGround(c,map,ao,time){
     vec3 water=mix(vec3(.84,1.,.91),vec3(.14,.45,.58),smoothstep(.0,72.,-elevation));
     diffuseColor.rgb*=water+vec3(.2,.30,.32)*glints;
    }
-   float outside=length(p-clamp(p,vec2(0.),vec2(1536.,1224.)));
+   float outside=length(p-clamp(p,${glPair(X0,Y0)},${glPair(W,H)}));
    float edgeFade=smoothstep(.0,115.,outside);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.28,.43,.17),smoothstep(.0,5.,outside));
-   float speckle=fract(52.982*fract(dot(floor(p*6.),vec2(.06711056,.00583715))));
-   diffuseColor.rgb*=1.+(speckle-.5)*.18*(1.-smoothstep(15.,80.,vViewPosition.z));`)
+`)
  }
  const compile=material.onBeforeCompile
  material.onBeforeCompile=s=>{
@@ -129,33 +208,81 @@ function makeGround(c,map,ao,time){
  }
  const mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;c.group.add(mesh)
 }
+// Tileable slopes of a wind-ruffled surface. Mipmapping these independent
+// bands avoids the regular grids and high-angle shimmer of discrete waves.
+function waves(){
+ const n=256,rand=rng(1193),height=new Float32Array(n*n)
+ const index=(x,y)=>(x&255)+((y&255)<<8)
+ for(const [width,count,amplitude] of [[7,13,1],[13,33,.57],[39,83,.22],[97,171,.07]]){
+  const lattice=Float32Array.from({length:width*count},rand)
+  const value=(i,j)=>lattice[(i%width)+width*(j%count)]
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const u=x*width/n,v=y*count/n,i=Math.floor(u),j=Math.floor(v)
+   const a=smooth(u-i),b=smooth(v-j)
+   const top=(1-a)*value(i,j)+a*value(i+1,j)
+   const bottom=(1-a)*value(i,j+1)+a*value(i+1,j+1)
+   height[index(x,y)]+=amplitude*(top*(1-b)+bottom*b)
+  }
+ }
+ const pixels=new Uint8Array(n*n*4)
+ const pack=v=>Math.round(127.5+127.5*Math.tanh(v*4))
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const i=index(x,y)*4
+  pixels[i]=pack(height[index(x-1,y)]-height[index(x+1,y)])
+  pixels[i+1]=pack(height[index(x,y-1)]-height[index(x,y+1)])
+  pixels[i+2]=Math.min(255,height[index(x,y)]*140)
+  pixels[i+3]=255
+ }
+ const tex=new T.DataTexture(pixels,n,n)
+ tex.wrapS=tex.wrapT=T.RepeatWrapping
+ tex.generateMipmaps=true;tex.anisotropy=2
+ tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter
+ tex.needsUpdate=true
+ return tex
+}
 function makeWater(c,time){
- const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time,fogColor:{value:c.fog.color},far:{value:c.fog.far}},
+ const waveMap=waves()
+ const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time,wind:{value:waveMap},fogColor:{value:c.fog.color},far:{value:c.fog.far}},
  vertexShader:`varying vec3 v;varying float depth;
  void main(){v=position;depth=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform float time,far;uniform vec3 fogColor;varying vec3 v;varying float depth;
+ fragmentShader:`uniform float time,far;uniform sampler2D wind;uniform vec3 fogColor;varying vec3 v;varying float depth;
  void main(){
   vec2 p=v.xz;vec3 eye=normalize(cameraPosition-v);
   float d=distance(v,cameraPosition);
-  vec2 warp=vec2(sin(p.y*.15+p.x*.07+time*.37)+sin(p.x*.19-time*.12),sin(.26*p.x+.19*p.y)+cos(.19*p.y-time*.24));
-  p+=warp*1.92;
-  float r=sin(p.x*1.2+sin(p.y*1.83+time*1.6)*.78+p.y*.53+time*.76)+sin(p.y*2.31+p.x*.37-time*1.25+sin(p.x*.38+time));
-  float s=sin(p.y*.42+p.x*.09+time+sin(p.x*.11-time*.81));
-  float edge=1.-smoothstep(.0,.56,depth);
-  float fres=pow(1.-clamp(eye.y,0.,1.),3.);
-  vec3 col=mix(vec3(.026,.30,.41),vec3(.105,.59,.55),edge);
-  col=mix(col,vec3(.54,.84,.92),fres*.8);
-  float glitter=smoothstep(1.69,2.,r)*(.43+.34*s)*(1.-smoothstep(130.,380.,d));
-  col+=glitter+(.009*r+.015*s)+.24*(1.-smoothstep(.0,.068,depth+.015*s));
+  vec2 current=vec2(.4,-1.)*time;
+  vec3 swell=texture2D(wind,(p+current*2.)/147.).rgb-.5;
+  vec2 q=p+swell.rg*1.23;
+  mat2 turn=mat2(.8,.6,-.6,.8);
+  vec3 curl=texture2D(wind,(turn*q+current*1.25)/41.).rgb-.5;
+  vec3 wave=texture2D(wind,(q+current*.87)/16.).rgb-.5;
+  float fine=1.-smoothstep(52.,300.,d);
+  vec2 slope=.31*swell.rg+.42*curl.rg*turn+fine*.35*wave.rg;
+  vec3 normal=normalize(vec3(slope.x,1.,slope.y));
+  vec3 reflected=reflect(-eye,normal);
+  float facing=clamp(dot(normal,eye),.0,1.);
+  float fresnel=.043+.927*pow(1.-facing,4.);
+  vec3 sky=mix(vec3(.72,.84,.89),vec3(.068,.39,.74),smoothstep(.01,.64,reflected.y));
+  // A shallow, greener edge near the bank, and darker water at depth.
+  float edge=1.-smoothstep(.0,.53,depth);
+  vec3 col=mix(vec3(.022,.223,.326),vec3(.111,.49,.409),edge);
+  col*=1.+.12*swell.b+.11*curl.b+.035*wave.b;
+  col=mix(col,sky,fresnel*.86);
+  float sun=max(.0,dot(reflected,normalize(vec3(-.78,.46,.65))));
+  float glitter=pow(sun,190.)*.26+pow(sun,1040.)*1.5;
+  col+=vec3(1.,.91,.72)*glitter*(.25+.75*fine);
+  col+=.10*(1.-smoothstep(.0,.04,depth+.03*wave.b));
   col=mix(col,fogColor,smoothstep(.24*far,far,d));
-  float distEdge=length(v.xz-clamp(v.xz,vec2(0.,-1224.),vec2(1536.,0.)));
-  gl_FragColor=vec4(col,(1.-smoothstep(0.,160.,distEdge))*clamp(.49+.4*depth+.32*fres+glitter,.48,.98));
+  float distEdge=length(v.xz-clamp(v.xz,${glPair(X0,-H)},${glPair(W,-Y0)}));
+  gl_FragColor=vec4(col,(1.-smoothstep(0.,160.,distEdge))*clamp(.34+.53*depth+.49*fresnel+glitter,.35,.97));
   if(cameraPosition.y<0.){
-   float through=pow(max(-eye.y,.0),3.);
-   gl_FragColor=vec4(mix(vec3(.035,.21,.23),vec3(.44,.85,.78),through)+glitter*.41+.013*r,.94-.28*through);
+   float through=smoothstep(.49,.96,-dot(eye,normal));
+   vec3 below=mix(vec3(.027,.165,.163),vec3(.46,.85,.78),through)+.18*swell.b+.1*wave.b;
+   float haze=smoothstep(.18*far,far,d);
+   gl_FragColor=vec4(mix(below,fogColor,haze),mix(.98-.13*through,1.,haze));
   }
   #include <colorspace_fragment>
  }`})
+ mat.addEventListener('dispose',()=>waveMap.dispose())
  const pts=[],levels=[]
  // Water follows the same shoreline samples as the terrain, with no double surfaces at confluences.
  const ground=c.group.children[0].geometry,src=ground.attributes.position
@@ -187,11 +314,10 @@ export function buildGround(c){
  const bin=v=>Math.floor(v/8)
  for(let i=0;i<ids.length;i+=3){
   const a=ids[i],b=ids[i+1],d=ids[i+2]
-  if(Math.min(pos.getY(a),pos.getY(b),pos.getY(d))>=0)continue
   const x=pos.getX(a),u=pos.getX(b),v=pos.getX(d)
   const y=-pos.getZ(a),w=-pos.getZ(b),s=-pos.getZ(d)
-  for(let j=bin(Math.min(x,u,v));j<=bin(Math.max(x,u,v));j++)
-   for(let k=bin(Math.min(y,w,s));k<=bin(Math.max(y,w,s));k++){
+  for(let j=bin(Math.max(X0,Math.min(x,u,v)));j<=bin(Math.min(W,Math.max(x,u,v)));j++)
+   for(let k=bin(Math.max(Y0,Math.min(y,w,s)));k<=bin(Math.min(H,Math.max(y,w,s)));k++){
     const key=j+1000*k
     if(!cells.has(key))cells.set(key,[])
     cells.get(key).push(i)
@@ -214,7 +340,7 @@ export function buildGround(c){
  function updateBed(base){
   const water=c.group.children[1].geometry.attributes.uv
   for(const i of wet){
-   const z=base(Math.max(0,Math.min(W,pos.getX(i))),Math.max(0,Math.min(H,-pos.getZ(i))))
+   const z=field(base,pos.getX(i),-pos.getZ(i))
    pos.setY(i,z);water.setX(i,smooth(-z/7))
   }
   pos.needsUpdate=water.needsUpdate=true;ground.computeVertexNormals()

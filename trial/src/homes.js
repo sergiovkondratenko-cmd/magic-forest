@@ -1,4 +1,6 @@
+import {buildBurrows} from './burrows.js'
 import * as THREE from 'three'
+import {buildLodge} from './lodge.js'
 
 // Buildings and forest homes. Local +Z is the front. Dimensions here are
 // in atlas units, including the widths measured from individual roof rings.
@@ -12,6 +14,7 @@ export function buildHomes(c) {
   const boxShape = new THREE.BoxGeometry()
   const bud = new THREE.IcosahedronGeometry(1,0)
   const round = new THREE.IcosahedronGeometry(1,1)
+  const crown = round.clone(), leavesCluster = bud.clone()
   const logShape = new THREE.CylinderGeometry(1,1,1,7)
   const taper = new THREE.CylinderGeometry(.57,1,1,8)
   const cone = new THREE.ConeGeometry(1,1,6)
@@ -50,6 +53,8 @@ export function buildHomes(c) {
   function box(color,...pose) { add(boxShape,color,...pose) }
   function ball(color,...pose) { add(round,color,...pose) }
   function bunch(color,...pose) { add(bud,color,...pose) }
+  function canopy(color,...pose) { add(crown,color,...pose) }
+  function fronds(color,...pose) { add(leavesCluster,color,...pose) }
   function stick(color,a,b,r,shape=logShape) {
     const dir = new V(...b).sub(new V(...a)), length = dir.length()
     const mid = new V(...a).addScaledVector(dir,.5)
@@ -138,8 +143,8 @@ export function buildHomes(c) {
         box('#73402c',u,h*.52-2.8,face+.84,5.2,1.22,1.7)
         for(let k=-2;k<=2;k++){
           const t=h*.52-1.95+rand()*.44
-          bunch(picks(leaves),u+k,t,face+1.22,.86,.73,.73)
-          bunch(picks(['#ffe982','#f57839','#f1b33f']),u+k,t+.48,face+1.38,.48,.42,.46)
+          fronds(picks(leaves),u+k,t,face+1.22,.86,.73,.73)
+          fronds(picks(['#ffe982','#f57839','#f1b33f']),u+k,t+.48,face+1.38,.48,.42,.46)
         }
       }
       box('#5a331e',u,h*.47,-z-.28,4.85,5.4,.68)
@@ -220,123 +225,10 @@ export function buildHomes(c) {
     aim(6,738,914,fx+8,fy,c.base(fx,fy)+4.5)
   }
 
-  // Large bush and a doorway tucked under its front edge, kept distinct.
-  {
-    const [x,y]=c.sites[1],[a,b]=c.sites[2]
-    const s=c.scale(1),ds=c.scale(2),h=c.base(x,y),floor=c.base(a,b)
-    const span=hypot(x-a,y-b)
-    // Stretch the bush laterally on resize. Keep the crown edge connected
-    // to the fixed door at 2 and do not grow through the approach road.
-    locate(x,y,h,s)
-    frame.scale(new V(1,1,1/s))
-    ball('#34582c' ,0,4,0,18,13,span-1)
-    for(let j=0;j<48;j++){
-      const t=tau*j/48,v=rand(), z=(span-6)*sin(t)*v
-      const u=13*v*cos(t)
-      ball(picks(leaves),u,13-9*v*v,z,6+rand()*4,5+rand()*3,6+rand()*2)
-    }
-    for(let j=0;j<42;j++){
-      const t=tau*j/42,u=16*cos(t),v=(span-4)*sin(t)
-      if(Math.abs(u)<6&&v>0)continue
-      bunch(picks(leaves),u,4,v,5,6.3,5.4,[rand(),t,0])
-    }
-    c.box(x,y,13*s,14);c.shadow(x,y,25*s,span*1.25)
-    locate(a,b,floor,ds)
-    ball('#735033',0,0,-1.5,7,6,5.4)
-    for(let i=0;i<13;i++){
-      const t=i*PI/12
-      const a=5*cos(t),v=1.5+4.2*sin(t)
-      bunch(picks(leaves),a,v,2,2.4,2.3,2.1,[0,t,0])
-      for(let j=0;j<3;j++)bunch(picks(leaves),a-1+rand()*2,v+.21+rand()*.82,3.34+rand()*.45,
-        .52,1.16,.5,[rand()*.85,rand(),rand()-.5])
-    }
-    door(0,0,3.76,4.4,4.8,'#71421f')
-    c.block(a,b,4.6*ds);c.shadow(a,b,9*ds)
-    // Hedgehog beside the door, page 5.
-    const hx=a+4.1*ds,hy=b-6*ds
-    locate(hx,hy,c.base(hx,hy),ds,.28)
-    ball('#643d27',.1,1.05,0,1.1,1.11,.82)
-    ball('#cc8e53',-.48,1,.29,.76,.94,.53)
-    for(let i=0;i<30;i++){
-      const angle=i*tau/30
-      add(cone,picks(bark),.13+cos(angle),1.14+sin(angle),rand()*.47,
-        .26,.94+rand()*.26,.21,[0,0,angle-PI/2])
-    }
-    ball('#ce9055',-.79,1.58,.46,.8,.66,.65)
-    ball('#f2bd82',-1.29,1.37,.76,.61,.35,.38)
-    ball('#251810',-1.79,1.41,.84,.22,.2,.21)
-    ball('#181310',-.94,1.69,1.08,.125,.154,.126)
-    ball('#fff5ac',-.96,1.74,1.18,.054,.048,.045)
-    ball('#7d4726',-.28,1.92,.89,.28,.25,.2)
-    c.shadow(hx,hy,2*ds)
-    aim(1,a-7,b-29,a,y,8*s+h)
-    aim(2,a+3,b-16,a,b,floor+3*ds)
-  }
-
-  // Bank lodge. Local +Z follows the pond's inward normal. These nested
-  // sections leave an actual rising swim tunnel into a dry chamber, with
-  // the entire lip of the entrance below the plane of the water.
-  {
-    const [x,y]=c.sites[7],s=c.scale(7), submerged=Math.min(1,1.18/s)
-    locate(x,y,0,s,.2994)
-    const sections=[
-      // z, outer width, top, bottom, tunnel width, ceiling, floor
-      [-11,.2,1,1,0,1,1],[-8,9,5.6,-2,0,2.6,2.6],
-      [-4,12,8.2,-4,4.7,5.4,1.9],[0,13,8.8,-5,5.3,5.8,1.2],
-      [4,12,7.9,-6,3,4.2,-.3],[8,10.4,5.5,-7,1.95,1.4,-2.4],
-      [12,6.6,2.4,-7.8,1.92,-.72,-4.22],[15,4.1,-.14,-7.8,1.91,-1.32,-5.1],
-      [17.8,3.35,-.86,-7,2.05,-1.62,-5.12]
-    ]
-    const skins=[],n=19, skinPoints=new Map()
-    for(const [j,[z,width,top,bottom,bore,ceiling,floor]] of sections.entries()){
-      const rim=(w,u,v)=>Array.from({length:n},(_,k)=>{
-        const a=tau*k/n,h=v+(u-v)*(.5+.5*sin(a))
-        return [w*cos(a),h<0?h*submerged:h,z+rand()*.25]
-      })
-      const outer=rim(width,top,bottom),inner=rim(bore,ceiling,floor)
-      if(j){
-        const [shell,lining]=skins.at(-1)
-        const strip=(a,b,color)=>{
-          if(!skinPoints.has(color))skinPoints.set(color,[])
-          const pts=skinPoints.get(color)
-          for(let i=0;i<n;i++){
-            const k=(i+1)%n
-            pts.push(...a[i],...a[k],...b[i],...a[k],...b[k],...b[i])
-          }
-        }
-        strip(shell,outer,j>6?'#543c28':'#67402b')
-        strip(inner,lining,j<7?'#211814':'#33241c')
-        if(j===sections.length-1)strip(outer,inner,'#735239')
-        for(let k=0;k<n;k++){
-          const a=shell[k],b=outer[k]
-          const angle=tau*k/n
-          const count=(a[1]+b[1])>1?6:1
-          for(let i=0;i<count;i++){
-            const t=rand(),p=a.map((v,i)=>v+(b[i]-v)*t)
-            p[0]+=cos(angle)*.41
-            p[1]+=sin(angle)*.57
-            const d=angle+PI/2, tilt=rand()*PI, len=1.8+rand()*3.96
-            const end=side=>[p[0]+side*len*cos(d)*sin(tilt),p[1]+side*len*.68*sin(d)*sin(tilt),
-              p[2]+side*len*cos(tilt)]
-            const wet=p[1]<.1
-            if(wet&&p[2]>12&&Math.abs(p[0])<3.5)continue
-            stick(wet?'#4e3627':picks([...bark,'#b48552','#a87445']),end(-1),end(1),.14+rand()*.26,taper)
-            if(!wet&&rand()<.35)stick(picks(bark),p,end(.57).map((q,i)=>q+(i===1?.57:1.18)),.15,taper)
-          }
-        }
-      }
-      skins.push([outer,inner])
-    }
-    for(const [tone,pts] of skinPoints){
-      const skin=new THREE.BufferGeometry()
-      skin.setAttribute('position',new THREE.Float32BufferAttribute(pts,3))
-      skin.computeVertexNormals()
-      add(skin,tone,0,0,0,1,1,1)
-    }
-    c.block(x,y,13*s)
-    c.shadow(x,y,17*s)
-    aim(7,x-24*s,y+13*s,x,y,3.9*s)
-  }
+  buildBurrows(c,views,{add,box,locate,stick,taper,post,aim})
+  const lodge=buildLodge(c)
+  views[7]=lodge.view
+  Object.defineProperty(views,'lodge',{value:lodge})
 
   // Reed nest built from crossing bent twigs. Duck with folded wings.
   {
@@ -425,14 +317,14 @@ export function buildHomes(c) {
     const shade=['#35623a','#3c7339','#457934','#538237']
     const sunny=['#6a9436','#86ae42','#739c3e','#99b74d']
     function spray([a,b,d],r){
-      ball(choose(shade),a,b,d,r,.79*r,.96*r)
+      canopy(choose(shade),a,b,d,r,.79*r,.96*r)
       for(let j=0;j<6;j++){
         const ang=tau*(j+seed()*.51)/6
         const u=a+r*.69*cos(ang),v=d+r*.69*sin(ang),t=b+r*(seed()*.47-.14)
-        ball(choose(j%3?shade:sunny),u,t,v,r*.58,r*.56,r*.59)
+        canopy(choose(j%3?shade:sunny),u,t,v,r*.58,r*.56,r*.59)
         for(let k=0;k<3;k++){
           const q=ang+(k-1)*.85
-          bunch(choose(k===1?sunny:shade),u+.44*r*cos(q),t+(seed()-.3)*r*.63,
+          fronds(choose(k===1?sunny:shade),u+.44*r*cos(q),t+(seed()-.3)*r*.63,
             v+.44*r*sin(q),r*.31,r*.28,r*.31)
         }
       }
@@ -458,8 +350,8 @@ export function buildHomes(c) {
       if(j%2===0) spray([bend[0],bend[1]+12,bend[2]],17+seed()*5)
     }
     for(let j=0;j<5;j++)spray(radial(j*tau/5,22,244+13*seed()),22)
-    ball('#7ea538',0,height-29,0,32,29,32)
-    for(let j=0;j<8;j++)ball(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15)
+    canopy('#7ea538',0,height-29,0,32,29,32)
+    for(let j=0;j<8;j++)canopy(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15)
     // The fork, its perch and the hollow follow the bend of the trunk at
     // 49.5 plan units above the roots (about 12 m at the trial scale).
     const sill=49.5, rise=h+(sill-13.5)*s
@@ -521,79 +413,11 @@ export function buildHomes(c) {
     views[23]=[x+282*s,y-137*s,x,y,-.122,h+height*s*.64]
   }
 
-  // The hare entrance has its own position below the broad old stump.
-  {
-    const [x,y]=c.sites[25],[u,v]=c.sites[26]
-    const s=c.scale(25),ds=c.scale(26),h=c.base(x,y),base=c.base(u,v)
-    // Widen the cut face and roots, keeping a child-height seat and
-    // the hare and doorway independently sized.
-    const width=1.25
-    locate(x,y,h,s)
-    add(post,'#77442a',0,1.07,0,4.83*width,6.15,4.83*width)
-    for(let j=0;j<23;j++){
-      const t=tau*j/23
-      const p=(r,h)=>[width*r*cos(t),h,width*r*sin(t)]
-      const r=5+rand()*2
-      stick(picks(oak),p(r,-.61),p(4.76,4.05),.78*width,taper)
-    }
-    for(let j=0;j<10;j++){
-      const r=(4.83-.45*j)*width
-      add(post,j%2?'#e9ae5f':'#d6954b',0,4.09+.024*j,0,r,.19,r)
-    }
-    c.shadow(x,y,9*s*width);c.block(x,y,5*s*width)
-    // A small hare sitting beside the old stump, illustration 3.
-    const hx=x-6.2*s*width,hy=y-5*s*width
-    locate(hx,hy,c.base(hx,hy),s*.7,.87)
-    ball('#b97842',0,1.17,0,1.1,1.3,1.12)
-    ball('#eeddb4',0,1.36,.69,.71,1.09,.59)
-    ball('#ffebd4',0,.6,-1.03,.48,.54,.44)
-    ball('#cd8b54',0,2.45,.32,1,.96,1)
-    for(const a of [-1,1]){
-      ball('#b67c4b',a*.7,.41,.56,.46,.4,.95)
-      ball('#c18850',a*.64,1.36,.92,.33,.51,.36)
-      ball('#be7744',a*.54,3.82,.06,.42,1.17,.38,[-.13,0,-a*.2])
-      ball('#ecae94',a*.54,3.86,.23,.28,.94,.28,[-.13,0,-a*.2])
-      ball('#251612',a*.63,2.58,1.02,.158,.183,.18)
-      ball('#ffefd3',a*.63+.02,2.64,1.16,.068,.062,.066)
-      ball('#f5d1a1',a*.24,2.32,1.13,.37,.29,.28)
-    }
-    ball('#6d3c34',0,2.43,1.4,.16,.13,.16)
-    c.shadow(hx,hy,1.7*s)
-    locate(u,v,base,ds)
-    const length=hypot(u-x,v-y)/ds
-    // The mound reaches the stump at the back and meets the door at
-    // the front without growing through the planks as the two sites move.
-    ball('#815128',0,-.3,-.5*length,2.92,3.66,.5*length+.76)
-    door(0,.02,.8,2.46,2.64)
-    c.block(u,v,1.76*ds)
-    aim(25,x-7,y-21,x-1,y-3,h+2.55*s)
-    aim(26,u+2,v-11,u,v,base+1.53*ds)
-  }
-  {
-    const [x,y]=c.sites[27],s=c.scale(27),h=c.base(x,y)
-    locate(x,y,h,s)
-    ball('#734629',0,-.62,0,4.8,3,3.9)
-    for(let i=0;i<28;i++){
-      const t=rand()*tau,r=rand()*.84
-      bunch(picks(leaves),4*r*cos(t),2.29-r*r,3*r*sin(t),1.23,.61,1.29)
-    }
-    door(0,0,3.45,1.93,1.88,'#865523')
-    // Mole on the mossy mound, as on illustration 6.
-    ball('#564841',-.32,3.22,.48,.88,1.22,.85)
-    ball('#65534a',-.04,4.1,.62,.81,.77,.77)
-    ball('#af8263',.58,4.18,1,.61,.32,.34)
-    ball('#3b2923',1.09,4.25,1.13,.15,.13,.13)
-    for(const side of [-1,1]){
-      ball('#1c1310',side*.39,4.33,1.28,.11,.12,.14)
-      ball('#d69a74',side*.85-.18,3.21,1,.28,.22,.41)
-    }
-    c.shadow(x,y,6*s);c.block(x,y,3.1*s)
-    aim(27,x+4,y-12,x,y,h+2.36*s)
-  }
   for(const batches of areas.values()) for(const [geometry,parts] of batches) {
     const material=geometry===board?new THREE.MeshBasicMaterial():new THREE.MeshLambertMaterial({flatShading:true})
     const batch=new THREE.InstancedMesh(geometry,material,parts.length)
     batch.name='Homes / '+geometry.type
+    if(geometry===crown||geometry===leavesCluster)batch.userData.foliage=true
     parts.forEach(([matrix,color],i)=>{
       batch.setMatrixAt(i,matrix)
       batch.setColorAt(i,new THREE.Color(color))

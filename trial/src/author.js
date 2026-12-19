@@ -96,3 +96,73 @@ for(const f of features('water')){
  const prior=(lake?14.06289413*.45:7)*.16
  Object.assign(f.properties,{previous_max_m:prior,depth_factor:multiplier,max_depth_m:prior*multiplier})
 }
+
+// Keep the source coordinates in the middle of the enlarged frame. Only
+// features cut by its old border are continued on the new ground.
+export const X0=-240,Y0=-280,W=1920,YMAX=1440
+function extendRoad(index,atStart,more){
+ const path=roads[index].geometry.coordinates
+ if(atStart)path.unshift(...curve([...more,path[0]],4).slice(0,-1))
+ else path.push(...curve([path.at(-1),...more],4).slice(1))
+}
+extendRoad(0,true,[[574,Y0],[588,-217],[582,-150],[604,-89]])
+extendRoad(1,true,[[X0,-87],[-199,-76],[-145,-46],[-67,-23]])
+extendRoad(9,true,[[733,YMAX],[749,1389],[792,1338],[838,1286]])
+extendRoad(10,false,[[1664,1268],[1749,1288],[1819,1337],[W,1386]])
+// Bend the north lane a little farther inland. This keeps a strip of
+// gently sloping sand between the level carriageway and Long Lake.
+const north=roads[7].geometry.coordinates
+route(7,curve([north[0],[350,1088],[350,1121],[394,1149],[464,1167],[554,1182],
+ [632,1167],[712,1156],[785,1134],[831,1136],north[7],north[8],north[9]],5))
+extendRoad(7,false,[[712,1271],[610,1310],[525,1367],[420,YMAX]])
+for(const i of [4,6,7,8,9,10])roads[i].properties.level_z=2.5
+
+
+// The two water surfaces clipped in atlas 02 continue through the new frame.
+// Keep the ford banks, the lodge shore and the two bridge crossings pinned.
+// The new bays occupy the unbuilt northern and eastern margins.
+const blue=one('water',17).geometry.coordinates[0]
+const westTop=curve([[X0-48,543],[-211,553],[-153,568],[-100,573],[-55,583],blue[0]],3)
+const westBottom=curve([blue.at(-2),[-53,546],[-97,521],[-151,506],[-207,486],[X0-48,475]],3)
+const lakeTop=curve([blue[1],[103,709],[161,745],[217,775],[285,814],[327,820],
+ [386,805],[460,803],[518,791],blue[7]],4)
+const lakeBottom=curve([blue[14],[225,511],[164,521],[120,529],[84,544],blue[16]],3)
+const northBlue=[...westTop,...lakeTop,blue[8]]
+const southBlue=[...blue.slice(9,14),...lakeBottom,...westBottom]
+set('water',17,[...northBlue,...southBlue,northBlue[0]])
+
+// The beach fans out on its dry, meadow-facing side and tapers against
+// the small bridge. Do not move the path or the hill to create space.
+const beach=one('sand',18).geometry.coordinates[0]
+const dryRim=curve([[556,678],[517,605],[481,545],[427,522],[352,486],[281,468],
+ [244,481],[199,494],[144,512],[115,536]],3)
+set('sand',18,[...beach.slice(0,4),...dryRim,beach[0]])
+
+const pond=one('water',9).geometry.coordinates[0]
+const eastTop=curve([pond[3],[1460,1062],[1548,1117],[1616,1124],[1693,1157],
+ [1764,1145],[1855,1083],[W+64,1064]],4)
+const eastBottom=curve([[W+64,933],[1872,910],[1788,852],[1704,790],[1621,770],
+ [1542,755],[1476,763],[1424,771],[1388,765],[1340,744],[1288,743],[1241,768],pond[8]],4)
+const northPond=[[1168.76,849],...pond.slice(0,3),...eastTop]
+const southPond=[...eastBottom,[1179.72,804]]
+set('water',9,[...northPond,...southPond,northPond[0]])
+
+// Added length comes from meanders within the same valley. Stations
+// specify X, centre Y and the half-span in Y, larger on oblique sections.
+// Each terminal cross section is shared with the adjacent lake polygon.
+const courses=[
+ [631,790,23],[654,824,27],[682,846,18],[707,837,23],[735,799,25],
+ [755,793,20],[785.3,822.64,27],[808,851,22],[832,857,18],[872,832,23],
+ [899,818,22],[925,787,23],[950,789,23],[970,825,28],[992,844,17],
+ [1016,837,17],[1038,820,19],[1060.07,817,19],[1092,810,20],[1119,839,24],[1146,844,19]
+]
+const channel=(a,b,sign)=>curve([a,...courses.map(([x,y,h])=>[x,y+sign*h]),b],3)
+const upper=channel(northBlue.at(-1),northPond[0],1)
+const lower=channel(southBlue[0],southPond.at(-1),-1)
+const centerline=upper.map(([x,y],i)=>[(x+lower[i][0])/2,(y+lower[i][1])/2])
+set('water',11,[...upper,...lower.reverse(),upper[0]],{centerline})
+
+// A single exposed shore drives bank elevation and water depth. The two
+// administrative seams between the three named polygons are not dams.
+export const joinedShore=[...northBlue,...upper.slice(1,-1),...northPond,
+ ...southPond,...lower.slice(1,-1),...southBlue,northBlue[0]]

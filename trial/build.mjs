@@ -1,7 +1,7 @@
 import {readFileSync as read,writeFileSync as write,mkdirSync} from 'node:fs';
 import {build} from 'esbuild';
 const js=(await build({entryPoints:['src/main.js'],bundle:true,write:false,minify:true,target:'safari15',legalComments:'none'})).outputFiles[0].text
-const licenses=['three','delaunator','robust-predicates'].map(k=>read('node_modules/'+k+'/LICENSE','utf8')).join('\n')
+const licenses=['three','three-mesh-bvh','delaunator','robust-predicates'].map(k=>read('node_modules/'+k+'/LICENSE','utf8')).join('\n')
 let html=read('src/page.html','utf8').replace('/*STYLE*/',()=>read('src/style.css','utf8')).replace('/*SCRIPT*/',()=>js.replaceAll('</script','<\\/script'))
 mkdirSync('dist',{recursive:true})
 write('dist/index.html',html+'\n<!--\n'+licenses+'\n-->')

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { Scene, PerspectiveCamera, Vector3, Raycaster, Matrix4, Box3, Color } from 'three'
 import { makeWorld, defaults, groups } from './src/world.js'
 import { createWalker } from './src/movement.js'
-import { sites, names, layers, W, H, within, shore, distance } from './src/geo.js'
+import { sites, names, layers, W, H, X0, Y0, within, shore, distance } from './src/geo.js'
 
 // Verified against atlas/local.json from forest-review-v2.zip.
 const atlas = readFileSync(new URL('./src/atlas.json',import.meta.url))
@@ -80,7 +80,7 @@ for(const id of [14,15]){
 const settings=defaults(), scene=new Scene()
 const soundings=[['Long Lake',408.91,1109.47,20.2505675],['Blue Lake',306,642,5.6],
   ['Pond',1423,902,5.6],['Stream',872,832,5.6]]
-// Compare actual surface areas in square metres with the previous build,
+// Compare actual surface areas in square metres with the second build,
 // accounting for both the new plan geometry and the change of world scale.
 function area(f,unit=settings.unit){
   const ring=f.geometry.coordinates[0]
@@ -103,6 +103,33 @@ for(const [kind,prior] of [['old_stump',77],['young_tree',118]]){
   assert(group.length>prior*1.4,'too few '+kind)
   assert(group.every(f=>within(...f.geometry.coordinates,'clearing')),'displaced '+kind)
 }
+// Check the two formerly clipped water bodies in the playable frame.
+// Width is the longest north-south chord, not a bounding-box diagonal.
+assert(X0<0 && Y0<0 && W>1536 && H>1224)
+for(const [id,oldLength,oldWidth] of [[17,147.5,61],[9,89.8,66.65]]){
+  const ring=layers.water.find(f=>+f.properties.link===id).geometry.coordinates[0]
+  const xs=ring.map(p=>p[0])
+  const from=Math.max(X0,Math.min(...xs)),to=Math.min(W,Math.max(...xs))
+  assert((to-from)*settings.unit>oldLength,'water not extended '+id)
+  let width=0
+  for(let x=from;x<to;x++){
+    const ys=[]
+    for(let j=1;j<ring.length;j++){
+      const [a,b]=ring[j-1],[u,v]=ring[j]
+      if((a>x)!==(u>x))ys.push(b+(x-a)*(v-b)/(u-a))
+    }
+    ys.sort((a,b)=>a-b)
+    for(let j=1;j<ys.length;j+=2)width=Math.max(width,ys[j]-ys[j-1])
+  }
+  assert(width*settings.unit>oldWidth,'water not widened '+id)
+}
+const course=layers.water.find(f=>+f.properties.link===11).properties.centerline
+assert(checkBends(course,'stream')*settings.unit>160 && course.every(p=>shore(...p)<0))
+let sandSamples=0
+for(let x=110;x<620;x+=2)for(let y=460;y<790;y+=2){
+  if(within(x,y,'sand') && shore(x,y)>=0)sandSamples++
+}
+assert(sandSamples*(2*settings.unit)**2>1000,'dry beach failed to widen from 953 m²')
 const world=makeWorld(scene,settings,false)
 const { walk, systems }=world
 let routeSamples=0
@@ -114,7 +141,7 @@ function traverse(points,label){
     const n=Math.max(1,Math.ceil(Math.hypot(dx,dy)*2))
     for(let j=0;j<=n;j++){
       const a=x+dx*j/n,b=y+dy*j/n
-      if(a<0||a>W||b<0||b>H)continue // Roads continue outside the frame.
+      if(a<X0||a>W||b<Y0||b>H)continue // Roads continue outside the frame.
       const height=walk(a,b)
       assert(Number.isFinite(height),label+' blocked at '+a+', '+b)
       routeSamples++
@@ -133,6 +160,19 @@ function verifyTrails(){
       path.splice(i,path.length,[x+(a-x)*(1033-y)/(b-y),1033])
     }
     traverse(path,'road '+index)
+    // Above the bridge approaches both verges must be level across each
+    // bypass bend. Only the separate spur climbs towards the village.
+    if([4,6,7,8,9,10].includes(index)){
+      for(let j=1;j<path.length;j++){
+        const [x,y]=path[j-1],dx=path[j][0]-x,dy=path[j][1]-y,len=Math.hypot(dx,dy)
+        if(!len)continue
+        const edge=f.properties.symbol_width/(2*len)
+        for(let k=0;k<=12;k++)for(const side of [-1,0,1]){
+          const a=x+dx*k/12-side*dy*edge,b=y+dy*k/12+side*dx*edge
+          if(b>=865)assert(Math.abs(world.ctx.base(a,b)-2.5)<1e-6,'sloped bypass at '+[a,b])
+        }
+      }
+    }
   })
   const [x,y,a,b]=world.ctx.views[5]
   traverse([[x,y],[a,b],[871,970]],'gate')
@@ -143,7 +183,15 @@ function verifyTrails(){
     const a=i*Math.PI/6,r=.88*inner.radius
     traverse([[hx,hy],[hx+r*Math.sin(a),hy+r*Math.cos(a)]],'empty hill interior')
   }
-  const {climb,caveSpawn}=systems.land.api
+  const {climb,caveSpawn,access}=systems.land.api
+  assert(Math.hypot(caveSpawn[0]-sites[36][0],caveSpawn[1]-sites[36][1])>500,'ascent too near the barrier')
+  assert.equal(access.length,2)
+  for(const [i,path] of access.entries()){
+    assert.deepEqual(path[0],gorge.at(-1))
+    const [x,y]=sites[32+i]
+    assert(Math.hypot(x-path.at(-1)[0],y-path.at(-1)[1])<45,'path misses dwelling '+(32+i))
+  }
+  for(const path of access)traverse(path,'gorge exit to house')
   traverse([caveSpawn.slice(0,2),...climb,sites[35],[900,90]],'climb, cave entrance and interior')
   assert(checkBends(climb,'climb')>300,'cave approach too direct')
   const [x0,y0]=climb[0],[cx,cy]=sites[35]
@@ -163,10 +211,11 @@ function verifyTrails(){
     assert.equal(z,walk(a,b),'invalid landing for '+id)
     assert(Number.isFinite(z))
   }
-  for (const id of [1,2,7,8,15,23,25,26,27,29,31,32,33]){
+  assert(walk(...sites[7])>0,'lodge chamber must be dry and accessible')
+  for (const id of [1,2,8,15,23,25,26,27,29,31,32,33]){
     assert.equal(walk(...sites[id]),null,'expected obstruction at '+id)
   }
-  for (const [x,y] of [[-1,50],[500,H+1],[hx,hy+inner.radius],[hx+inner.radius,hy],[1010,90]]){
+  for (const [x,y] of [[X0-1,50],[500,H+1],[hx,hy+inner.radius],[hx+inner.radius,hy],[1010,90]]){
     assert.equal(walk(x,y),null,'outside bounds or inside wall at '+x+', '+y)
   }
   for (const f of layers.structure){
@@ -230,6 +279,7 @@ function verifyGeometry(){
     assert(Math.abs(world.ctx.surface(...f.geometry.coordinates)-base-f.properties.z*settings.relief)<.001)
   }
   for(const mesh of Object.values(systems).flatMap(s=>s.group.children)){
+    if(!mesh.isMesh)continue
     assert(mesh.geometry.attributes.position.array.every(Number.isFinite),'invalid vertices '+mesh.name)
     if(mesh.isInstancedMesh)assert(mesh.instanceMatrix.array.every(Number.isFinite),'invalid transforms '+mesh.name)
   }
@@ -252,6 +302,7 @@ function verifyBanks(){
   cam.lookAt(210,0,-730)
   systems.plants.api.update(cam)
   const m=new Matrix4(),cover={14:new Set(),15:new Set()}
+  const raftSectors=new Uint16Array(36)
   let total=0,offshore=0
   for(const mesh of systems.plants.group.children){
     if(!mesh.name.startsWith('reeds '))continue
@@ -262,11 +313,16 @@ function verifyBanks(){
       if(shore(x,y)<-20)offshore++
       for(const id of [14,15]){
         const [sx,sy]=sites[id]
+        if(id===14&&Math.hypot(x-sx,y-sy)<26){
+          const angle=Math.atan2(y-sy,x-sx)+Math.PI
+          raftSectors[Math.floor(angle*18/Math.PI)%36]++
+        }
         if(Math.hypot(x-sx,y-sy)<(id===14?26:16))cover[id].add((x<sx?1:0)+(y<sy?2:0))
       }
       total++
     }
   }
+  assert(raftSectors.every(n=>n>2),'gap in the 360-degree reed screen around the raft')
   assert(total>550 && offshore>120,'reed cover too sparse or shallow')
   for(const id of [14,15])assert.equal(cover[id].size,4,'reeds must surround '+id)
   const [a,b,c,d]=layers.structure.find(f=>f.properties.link==='8').geometry.coordinates[0]
@@ -286,7 +342,7 @@ function verifyBanks(){
   }
   // Follow the centre of the lodge tunnel from underwater to its dry chamber.
   // The check includes the pond bed and the actual rendered sticks and shell.
-  const [x,y]=sites[7],s=world.ctx.scale(7)
+  const {lodge}=world.ctx.views
   const diver=createWalker(world),p=diver.state
   diver.dive()
   assert(p.flight && p.selected===7 && p.z<0 && p.z>world.ctx.base(p.x,p.y),'invalid submerged camera')
@@ -294,8 +350,16 @@ function verifyBanks(){
   assert(p.z<0 && p.z>world.ctx.base(p.x,p.y),'camera clips pond bed')
   diver.mode(false)
   assert(!p.flight && Number.isFinite(walk(p.x,p.y)),'no safe landing after dive')
-  const path=[[21,-3.35],[14,-2.9],[8,-.4],[4,1.3],[0,3.2]].map(([r,h])=>
-    new Vector3(x+r*s*Math.sin(.2994),h*(h<0?Math.min(1.18,s):s),-y+r*s*Math.cos(.2994)))
+  diver.dive()
+  assert(diver.mode(false) && p.swim)
+  // The submerged entrance leads through a wet ramp to a dry chamber.
+  p.pitch=0
+  for(let i=0;i<150 && p.swim;i++)diver.step(.1,1,0,0,false)
+  for(let i=0;i<40&&!(lodge.walk(p.x,p.y)>0);i++)diver.step(.1,1,0,0,false)
+  assert(!p.swim && lodge.walk(p.x,p.y)>0 && p.z<lodge.ceiling(p.x,p.y),'lodge ramp inaccessible')
+  assert(world.blocked(p,{...p,z:p.z+40},.08/settings.unit),'missing solid lodge roof')
+  const path=lodge.route.map(([x,y,z])=>new Vector3(x,z,-y))
+  assert(path.length>9 && path[0].y<0 && path.at(-1).y>0,'missing submerged entrance or nesting ledge')
   for(let i=1;i<path.length;i++){
     const a=path[i-1],b=path[i]
     const ray=new Raycaster(a,b.clone().sub(a).normalize(),.001,a.distanceTo(b))
@@ -350,7 +414,9 @@ function verifyTree(){
   assert(stumpRadius/world.ctx.scale(25)>5.8,'stump radius too small')
 }
 function verifyPlants(){
-  const {botany}=systems.plants.api
+  const {botany,summitPines,outerTrees,lowerTrees}=systems.plants.api
+  assert(outerTrees>500 && lowerTrees>30,'missing outer forest or southern woodland')
+  assert(summitPines>180 && botany.capSaffron>5000,'pine or milkcap density too low')
   assert(botany.sapling+botany.coppice>190 && botany.snag>0 && botany.stump>90)
   const around=(x,y,r)=>systems.plants.shadows.filter(([u,v,,,tree])=>tree&&Math.hypot(u-x,v-y)<r).length
   assert(around(...sites[27],22)>=4,'mole should be among trees')
@@ -424,9 +490,10 @@ function check(name){
   verifyTree()
   verifyPlants()
   verifyMotion()
+  verifyInteriors()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 03 / default')
+check('3D 04 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -451,12 +518,13 @@ const houses=systems.homes.group
 settings.unit=.16
 world.rebuild('unit')
 assert.equal(scene.children.length,before)
-assert.equal(systems.homes.group,houses,'territory change replaced the houses')
+assert.notEqual(systems.homes.group,houses,'lodge headroom must adapt to territory change')
 verifyBanks()
 console.log('Passed 36 locations, 189 depth samples, hollow hill, elevated cave, road and barrier collisions, LOD and settings')
 console.log('Verified giant tree height, lake relief, winding trails, flooded reeds, nest, submerged camera and lodge passage')
 
-console.log('All 36 views, eleven alternate angles, flight direction, walking, swimming and climbing verified')
+console.log('All 36 views, twelve alternate angles, flight direction, walking, swimming and climbing verified')
+console.log('Verified 25 halls, all 40 tunnels, rabbit home, dry lodge, level bypass, cliff routes and flight collisions')
 
 // Use the actual controller for every drive, including the transitions across
 // the lake shore and under water without a separate vertical input.
@@ -469,7 +537,7 @@ function verifyMotion(){
     assert([p.x,p.y,p.z,p.yaw,p.pitch].every(Number.isFinite),'bad view '+id)
     if(!p.flight&&!p.swim)assert(Math.abs((p.z-world.walk(p.x,p.y))*unit-1.1)<1e-6)
   }
-  for(const id of [2,3,5,7,8,19,20,22,24,30,35]){
+  for(const id of [2,3,5,7,8,14,19,20,22,24,30,35]){
     player.visit(id)
     const initial={...p}
     assert(player.angleLabel())
@@ -503,8 +571,7 @@ function verifyMotion(){
   }
   player.top(390/844,79)
   assert(p.flight&&p.pitch===-Math.PI/2)
-  player.mode(false)
-  assert(Number.isFinite(world.walk(p.x,p.y)))
+  assert(!player.mode(false)&&p.flight,'landing through hill shell')
   player.mode(true)
   assert(p.flight)
 
@@ -550,4 +617,71 @@ function verifyMotion(){
   for(let i=0;i<300&&p.y>505;i++)player.step(.10,1,0,0,false)
   assert(p.y<=505&&!p.swim&&!p.flight,'unable to walk out of water')
   assert.equal(p.z,world.walk(p.x,p.y)+player.eye())
+}
+
+function follow(player,points,label){
+  const p=player.state
+  for(const [x,y] of points){
+    const dx=x-p.x,dy=y-p.y,seconds=Math.hypot(dx,dy)*settings.unit/1.85
+    const steps=Math.ceil(seconds/.09)
+    p.yaw=Math.atan2(dx,dy)
+    for(let i=0;i<steps;i++)player.step(seconds/steps,1,0,0,false)
+    assert(Math.hypot(p.x-x,p.y-y)<.01,label+' blocked at '+[x,y])
+  }
+}
+
+function verifyInteriors(){
+  const player=createWalker(world),p=player.state
+  const {caves,views:{rabbit}}=world.ctx
+  for(const id of [25,26]){
+    player.visit(id)
+    player.shelter()
+    assert(p.rabbit && !p.swim && rabbit.contains(p.x,p.y,p.z))
+    assert(p.z<world.ctx.base(...sites[25]),'rabbit room above ground')
+    assert(rabbit.kits>=4,'missing rabbits')
+    follow(player,rabbit.route,'rabbit room')
+    player.shelter()
+    assert(!p.rabbit && !p.under && Number.isFinite(walk(p.x,p.y)))
+  }
+  for(const path of systems.land.api.access){
+    const [x,y]=path[0]
+    Object.assign(p,{x,y,z:walk(x,y)+player.eye(),flight:false,swim:false})
+    follow(player,path,'gorge to dwelling')
+  }
+  player.visit(35)
+  player.otherView()
+  follow(player,[[900,90],...caves.routes[0]],'portal entrance')
+  assert(p.under && !p.swim)
+  follow(player,[...caves.routes[0].slice().reverse(),[890,90]],'portal exit')
+  assert(!p.under)
+  // Every hall must be reachable from the upper portal along actual walkable,
+  // collision-free tunnels, independently of the menu's fast travel.
+  const key=([x,y])=>x+','+y
+  const reached=new Set([key(caves.entry)])
+  const paths=caves.routes.map(path=>[key(path[0]),key(path.at(-1))])
+  for(let i=0;i<paths.length;i++){
+    for(const [a,b] of paths)if(reached.has(a)||reached.has(b)){reached.add(a);reached.add(b)}
+  }
+  assert(caves.rooms.length>=25 && paths.length>=40)
+  for(const {x,y,name} of caves.rooms){
+    assert(reached.has(key([x,y])),'isolated hall '+name)
+    assert(player.room(name) && p.under && !p.swim && caves.contains(p.x,p.y,p.z),'invalid view '+name)
+  }
+  for(const [i,path] of caves.routes.entries()){
+    const [x,y]=path[0]
+    Object.assign(p,{x,y,z:caves.walk(x,y)+player.eye(),under:true,flight:false})
+    follow(player,path,'tunnel '+i)
+    assert(p.under && !p.swim && caves.contains(p.x,p.y,p.z),'lost underground context')
+  }
+  // Approach each solid at maximum flight speed. The camera must stop
+  // before the deck or trunk and be able to reverse out of contact.
+  player.overview()
+  const [x,y]=sites[10],deck=walk(x,y)
+  Object.assign(p,{x,y,z:deck+70,pitch:-Math.PI/2})
+  for(let i=0;i<20;i++)player.step(.1,1,0,0,true)
+  assert(p.z>=deck-.1 && p.z<deck+3,'flight through bridge')
+  player.step(.1,-1,0,0,false)
+  assert(p.z>deck+3,'stuck to bridge')
+  const [tx,ty]=sites[23],z=world.ctx.base(tx,ty)+9
+  assert(world.blocked({x:tx-18,y:ty,z},{x:tx+18,y:ty,z},.08/settings.unit),'flight through trunk')
 }
