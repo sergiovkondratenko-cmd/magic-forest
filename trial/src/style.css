@@ -50,7 +50,7 @@ dialog p{line-height:1.52}dialog h2{font-size:28px}.head,.row{justify-content:sp
 input[type=search],select{background:white;border:1px solid #122b253b;border-radius:12px;width:100%;padding:10px;font-size:16px}
 label{display:block;margin-top:15px;font-weight:bold;font-size:14px}output{float:right;color:#9b5027}
 input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 0 0}
-[hidden],.clean header,.clean nav,.clean #mini,.clean #angle,.clean #modes,.clean #tip,.clean #dot,.clean:before,#stick,#height,.ground #flytip{display:none!important}
+[hidden],.clean header,.clean nav,.clean #mini,.clean #angle,.clean #depth,.clean #modes,.clean #tip,.clean #dot,.clean:before,#stick,#height,.ground:not(.swimming) #flytip{display:none!important}
 @media(max-width:1050px){#tip{display:none}}
 @media(pointer:coarse),(max-width:720px){
  #tip,nav span,.seal{display:none}#map{padding:0;width:42px}
@@ -60,11 +60,11 @@ input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 
  #mini{width:92px;bottom:auto;top:calc(var(--top) + 55px);padding:3px}
  body:not(.clean) #stick{display:grid!important;touch-action:none;place-items:center;bottom:calc(var(--bottom) + 69px);left:var(--left);width:108px;height:108px;border:1px solid #fff9;border-radius:100%;background:#112e2855}
  #stick i{width:43px;height:43px;border-radius:50%;background:#fff5d5d9;box-shadow:0 3px 18px #16332666}
- body:not(.ground):not(.clean) #height{display:flex!important;flex-direction:column;gap:9px;right:var(--right);bottom:calc(var(--bottom) + 70px);touch-action:none}
+ body:not(.ground):not(.clean) #height, body.swimming:not(.clean) #height{display:flex!important;flex-direction:column;gap:9px;right:var(--right);bottom:calc(var(--bottom) + 70px);touch-action:none}
  #height button{font-size:22px}
 }
 @media(max-width:720px),(max-height:540px){
- dialog{padding:16px} .head{margin-bottom:10px} dialog h2{font-size:23px}.atlaslayout{grid-template-columns:1fr;gap:12px}.list{height:32vh;min-height:0}#spots button{font-size:9px;width:19px;height:19px}#atlas .row{margin-top:8px}#above{padding:0 9px;font-size:12px}
+ dialog{padding:16px} .head{margin-bottom:10px} dialog h2{font-size:23px}.atlaslayout{grid-template-columns:1fr;gap:12px}.list{height:32vh;min-height:0}#spots button{font-size:9px;width:19px;height:19px;max-width:6.15%;max-height:7.72%}#atlas .row{margin-top:8px}#above{padding:0 9px;font-size:12px}
 }
 @media(max-height:540px) and (orientation:landscape){
  #mini{display:none}#height,body:not(.clean) #stick{bottom:var(--bottom)!important}
@@ -72,3 +72,10 @@ input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 
 }
 
 #angle{top:calc(var(--top) + 76px);left:var(--left);height:38px;font-size:14px} #angle[hidden]{display:none}
+
+#depth{top:calc(var(--top) + 76px);left:var(--left);padding:8px 15px;font-size:14px;font-variant-numeric:tabular-nums;pointer-events:none}
+#angle:not([hidden]) + #depth{top:calc(var(--top) + 122px)}
+@media(max-width:720px){
+ #angle,#depth{top:calc(var(--top) + 93px)}
+ #angle:not([hidden]) + #depth{top:calc(var(--top) + 138px)}
+}

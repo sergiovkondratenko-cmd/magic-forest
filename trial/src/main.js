@@ -26,7 +26,7 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.1'
+ const settings=defaults(),store='forest.atlas02.settings.3'
  try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  // Bake the static forest shadow once per change rather than once per frame.
@@ -60,7 +60,7 @@ function game(){
  }
  function switchMode(fly){
   if(p.flight===fly)return
-  player.mode(fly);ui();tip(fly?'Полёт · свободная камера':'Пешком · высота глаз 110 см')
+  player.mode(fly);ui();tip(fly?'Летите вперёд по направлению взгляда':p.swim?'Чтобы нырнуть, смотрите вниз и плывите вперёд':'Пешком · в глубокой воде можно плыть')
  }
  function stop(){
   pressed.clear();drag=stick=null
@@ -93,8 +93,12 @@ function game(){
  function refresh(part){
   world.rebuild(part);bake()
   if(!p.flight){
-   const [x,y,h]=world.nearest(p.x,p.y);p.x=x;p.y=y;p.z=h+player.eye()
-  }else if(p.selected===19)player.visit(19)
+   const [x,y,h]=world.nearest(p.x,p.y);player.settle(x,y,h,p.z)
+  }else if([19,22,23,29,31].includes(p.selected)){
+   const alt=p.other
+   player.visit(p.selected)
+   if(alt)player.otherView()
+  }else if(p.z<0)player.limitAltitude(p.z)
   try{localStorage.setItem(store,JSON.stringify(settings))}catch{}
  }
  const sizeLabels={4:'Дома деревни',5:'Деревянные ворота',6:'Деревянный забор',10:'Большой мост · свод',12:'Маленький мостик · свод',19:'Грибы на вершине',20:'Деревья на холме',21:'Цветы на поляне',24:'Деревья и пни на просеке',28:'Плодовые деревья',35:'Вход и полость пещеры'}
@@ -119,7 +123,7 @@ function game(){
  function options(){
   $('sliders').replaceChildren()
   for(const [key,label,min,max,step,part] of [
-   ['unit','Территория',.12,.23,.01,'unit'],['relief','Высота холма и скал',.65,1.50,.05,'land'],['density','Густота леса',.3,1.65,.05,'plants']
+   ['unit','Территория',.16,.32,.01,'unit'],['relief','Высота холма и скал',.65,1.50,.05,'land'],['density','Густота леса',.3,1.65,.05,'plants']
   ])slider('sliders',label,key,min,max,step,settings[key],v=>{settings[key]=v;refresh(part)})
   individual()
  }
@@ -197,12 +201,16 @@ function game(){
   }
   camera.position.set(p.x,p.z,-p.y)
   camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
-  const near=p.z>600?5:p.z>160?.65:.11
+  const near=p.z>1150?5:p.z>160?.65:.11
   if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
   setSky(camera)
   world.update(camera,time*.001)
   if(time-lastMap>120){
    redraw();lastMap=time
+   body.classList.toggle('swimming',!!p.swim)
+   const depth=$('depth')
+   depth.hidden=p.z>=0
+   if(!depth.hidden)depth.textContent='Глубина '+(-p.z*settings.unit).toFixed(1).replace('.',',')+' м'
    const label=player.angleLabel()
    $('angle').hidden=!label
    if($('angle').textContent!==label)$('angle').textContent=label

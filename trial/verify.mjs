@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { Scene, PerspectiveCamera, Vector3, Raycaster, Matrix4, Box3 } from 'three'
+import { Scene, PerspectiveCamera, Vector3, Raycaster, Matrix4, Box3, Color } from 'three'
 import { makeWorld, defaults, groups } from './src/world.js'
 import { createWalker } from './src/movement.js'
 import { sites, names, layers, W, H, within, shore, distance } from './src/geo.js'
@@ -16,14 +16,14 @@ const ids = Array.from({length:36},(_,i)=>i+1)
 assert.deepEqual(Object.keys(sites).map(Number),ids)
 for(const {properties:{layer,link,name},geometry} of JSON.parse(atlas).features){
   if(layer!=='site')continue
-  assert.equal(names[link],name)
-  if(![7,15,19,20,24].includes(+link))assert.deepEqual(sites[link],geometry.coordinates,'shifted marker '+link)
+  assert.equal(names[link],link==='8'?'Бобровья дамба':name)
+  if(![7,8,14,15,19,20,24,25,26].includes(+link))assert.deepEqual(sites[link],geometry.coordinates,'shifted marker '+link)
 }
-assert.equal(Object.values(layers).flat().length,620)
-assert.equal(layers.vegetation.length,344)
+assert.equal(Object.values(layers).flat().length,788)
+assert.equal(layers.vegetation.length,511)
 assert.equal(layers.bed.length,189)
 assert.equal(layers.roof.length,12)
-assert.equal(layers.road.length,13)
+assert.equal(layers.road.length,14)
 assert.equal(layers.rock.length,2)
 assert.deepEqual(sites[19],sites[20])
 assert.deepEqual(sites[22],sites[23])
@@ -49,9 +49,16 @@ function checkBends(path,label){
   let len=0
   for(let i=1;i<path.length;i++)len+=Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1])
   assert(len>1.02*Math.hypot(x-a,y-b),'path too straight at '+label)
+  return len
 }
 checkBends(spur.geometry.coordinates,'hedgehog')
-checkBends(gorge,'gorge')
+assert(checkBends(gorge,'gorge')>2*329,'gorge should be substantially longer than in 3D-02')
+assert(distance(...sites[30],gorge)<.01,'gorge marker misses path')
+const branch=layers.road[13],highway=layers.road[9],gate=layers.fence[0].geometry.coordinates
+assert(branch.properties.symbol_width<highway.properties.symbol_width)
+assert(distance(...branch.geometry.coordinates[0],highway.geometry.coordinates)<.01,'detached village road')
+assert(distance((gate[0][0]+gate.at(-1)[0])/2,(gate[0][1]+gate.at(-1)[1])/2,branch.geometry.coordinates)<.1,
+  'village road misses open gates')
 const lake=layers.water.find(f=>+f.properties.link===3).geometry.coordinates[0]
 const turn=lake.reduce((best,p,i)=>p[0]>lake[best][0]?i:best,0)
 checkBends(lake.slice(0,turn+1),'north shore')
@@ -63,16 +70,44 @@ for(const p of gorge){
   assert(!within(...p,'rock'))
   for(const cliff of layers.rock)assert(distance(...p,cliff.geometry.coordinates[0])>layers.gorge[0].properties.symbol_width/2)
 }
-for(const id of [3,7,15])assert(shore(...sites[id])<0,'must be in water '+id)
+for(const id of [3,7,8,14,15])assert(shore(...sites[id])<0,'must be in water '+id)
 assert(shore(...sites[7])>-4,'lodge too far offshore')
-assert(within(...sites[15],'reeds'),'nest outside reed beds')
+for(const id of [14,15]){
+  assert(within(...sites[id],'reeds'),'outside reed beds '+id)
+  assert(shore(...sites[id])<-18,'too close to the shore '+id)
+}
 
 const settings=defaults(), scene=new Scene()
+const soundings=[['Long Lake',408.91,1109.47,20.2505675],['Blue Lake',306,642,5.6],
+  ['Pond',1423,902,5.6],['Stream',872,832,5.6]]
+// Compare actual surface areas in square metres with the previous build,
+// accounting for both the new plan geometry and the change of world scale.
+function area(f,unit=settings.unit){
+  const ring=f.geometry.coordinates[0]
+  return Math.abs(ring.slice(1).reduce((s,[x,y],i)=>s+y*ring[i][0]-x*ring[i][1],0))*.5*unit**2
+}
+assert.equal(settings.unit,.24)
+const oldPlanArea={3:12074,9:97067,11:22361,17:103095,29:73209,31:152877}
+for(const f of [...layers.water,...layers.rock]){
+  const id=f.properties.link
+  assert(area(f)>oldPlanArea[id]*.16**2*1.9,'area failed to grow at '+id)
+}
+assert(area(layers.clearing[0])<61999*.16**2*.8,'cutting should be more compact')
+assert(area(layers.reeds[0])>2156*.16**2*4,'reed bed failed to extend')
+for(const id of [24,25,26])assert(within(...sites[id],'clearing'),'outside cutting '+id)
+assert(!within(...sites[27],'clearing'),'mole on the clearing')
+assert(Math.hypot(sites[25][0]-hx,sites[25][1]-hy)-hill.radius>110,'stump too close to hill')
+const cutting=layers.vegetation.filter(f=>+f.properties.link===24)
+for(const [kind,prior] of [['old_stump',77],['young_tree',118]]){
+  const group=cutting.filter(f=>f.properties.kind===kind)
+  assert(group.length>prior*1.4,'too few '+kind)
+  assert(group.every(f=>within(...f.geometry.coordinates,'clearing')),'displaced '+kind)
+}
 const world=makeWorld(scene,settings,false)
 const { walk, systems }=world
 let routeSamples=0
 
-// Sample centerlines about every 8 cm at the default scale.
+// Sample centerlines every 12 cm or less at the default scale.
 function traverse(points,label){
   for(let i=1;i<points.length;i++){
     const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y
@@ -108,9 +143,17 @@ function verifyTrails(){
     const a=i*Math.PI/6,r=.88*inner.radius
     traverse([[hx,hy],[hx+r*Math.sin(a),hy+r*Math.cos(a)]],'empty hill interior')
   }
-  traverse([[760,90],[878,90],[900,90]],'cave opening and interior')
-  assert(walk(878,90)-walk(760,90)>15,'entrance not elevated')
-  for(let x=760;x<878;x++)assert(Math.abs(walk(x,90)-walk(x+1,90))<1.5,'cliff along cave approach at '+x)
+  const {climb,caveSpawn}=systems.land.api
+  traverse([caveSpawn.slice(0,2),...climb,sites[35],[900,90]],'climb, cave entrance and interior')
+  assert(checkBends(climb,'climb')>300,'cave approach too direct')
+  const [x0,y0]=climb[0],[cx,cy]=sites[35]
+  assert(walk(cx,cy)-walk(x0,y0)>120*settings.relief,'entrance too low')
+  assert(Array.from({length:99},(_,i)=>(i+1)/100)
+    .some(t=>walk(x0+t*(cx-x0),y0+t*(cy-y0))===null),'direct shortcut to the cave')
+  for(const f of layers.rock){
+    const heights=f.properties.peaks.map(([x,y])=>world.ctx.surface(x,y))
+    assert(Math.max(...heights)>hill.height*settings.relief*3,'cliff summit too low')
+  }
   for (const [id,[x,y,,,,altitude]] of Object.entries(world.ctx.views)){
     if(!altitude)assert(Number.isFinite(walk(x,y)),'blocked house view '+id)
   }
@@ -120,7 +163,7 @@ function verifyTrails(){
     assert.equal(z,walk(a,b),'invalid landing for '+id)
     assert(Number.isFinite(z))
   }
-  for (const id of [1,2,3,7,8,9,11,15,17,23,25,26,27,29,31,32,33]){
+  for (const id of [1,2,7,8,15,23,25,26,27,29,31,32,33]){
     assert.equal(walk(...sites[id]),null,'expected obstruction at '+id)
   }
   for (const [x,y] of [[-1,50],[500,H+1],[hx,hy+inner.radius],[hx+inner.radius,hy],[1010,90]]){
@@ -142,7 +185,11 @@ function verifyTrails(){
     assert(Math.abs(actual-f.properties.z_m)<.001,'ford depth not in metres')
   }
   assert(walk(...sites[16])<0 && walk(...sites[16])*settings.unit>=-.16)
-  assert.equal(walk(45,593),null,'deep water beside ford')
+  assert(walk(45,593)*settings.unit<-1.1,'deep water beside ford')
+  for(const id of [3,9,11,17]){
+    const z=walk(...sites[id])
+    assert(z<0 && z===world.ctx.base(...sites[id]),'inaccessible water bed '+id)
+  }
 }
 function verifyGeometry(){
   // Check actual triangles in addition to analytical collision functions.
@@ -166,7 +213,12 @@ function verifyGeometry(){
     assert.equal(ray(x,hy,base+z,x,ey-5),0,'closed fissure at height '+z)
   }
   assert.equal(ray(ex,ey-16,eyes,hx,hy),0,'obstacle at head height in hill entry')
-  assert.equal(ray(850,90,walk(850,90)+1.10/settings.unit,900,90),0,'obstacle at head height in cave entry')
+  const climb=systems.land.api.climb,eye=1.10/settings.unit
+  for(let i=1;i<climb.length;i++){
+    const [x,y,z]=climb[i-1],[a,b,h]=climb[i]
+    assert.equal(ray(x,y,z+eye,a,b,h+eye),0,'blocked climb segment '+i)
+  }
+  assert.equal(ray(...sites[35],walk(...sites[35])+eye,900,90),0,'obstacle at head height in cave entry')
   assert(ray(hx,hy,eyes,hx+hill.radius+5,hy)>=2,'missing inner and outer walls')
   assert(ray(hx,hy,eyes,hx,hy+hill.radius+5)>=2,'missing uphill wall')
   const radius=hill.radius/2
@@ -189,25 +241,49 @@ function verifyGeometry(){
 }
 function verifyBanks(){
   assert(lake.every(([x,y])=>Math.abs(world.ctx.base(x,y))<.001),'uneven water line')
-  assert(world.ctx.base(...sites[4])>10 && world.ctx.base(675,1210)>10,'missing elevated village or northern ridge')
+  assert(world.ctx.base(...sites[4])>45 && world.ctx.base(675,1210)>10,'missing elevated village or northern ridge')
+  for(const [name,x,y,depth] of soundings){
+    const actual=-world.ctx.base(x,y)*settings.unit
+    assert(Math.abs(actual-depth)<.02,name+' depth '+actual+' m')
+  }
   // Read actual LOD instance matrices in a view covering the whole reed bed.
   const cam=new PerspectiveCamera(90,2,.1,600)
   cam.position.set(210,140,-730)
   cam.lookAt(210,0,-730)
   systems.plants.api.update(cam)
-  const [nx,ny]=sites[15],m=new Matrix4()
-  let total=0,left=0,right=0
+  const m=new Matrix4(),cover={14:new Set(),15:new Set()}
+  let total=0,offshore=0
   for(const mesh of systems.plants.group.children){
     if(!mesh.name.startsWith('reeds '))continue
     for(let i=0;i<mesh.count;i++){
       mesh.getMatrixAt(i,m)
       const x=m.elements[12],y=-m.elements[14],z=m.elements[13]
       assert(shore(x,y)<0 && z<0 && Math.abs(z-world.ctx.base(x,y))<.001,'reeds must root on the lake bed')
-      if(Math.hypot(x-nx,y-ny)<12)x<nx?left++:right++
+      if(shore(x,y)<-20)offshore++
+      for(const id of [14,15]){
+        const [sx,sy]=sites[id]
+        if(Math.hypot(x-sx,y-sy)<(id===14?26:16))cover[id].add((x<sx?1:0)+(y<sy?2:0))
+      }
       total++
     }
   }
-  assert(total>80 && left>0 && right>0,'nest needs reeds on both sides')
+  assert(total>550 && offshore>120,'reed cover too sparse or shallow')
+  for(const id of [14,15])assert.equal(cover[id].size,4,'reeds must surround '+id)
+  const [a,b,c,d]=layers.structure.find(f=>f.properties.link==='8').geometry.coordinates[0]
+  const from=a.map((v,k)=>(v+b[k])/2),to=c.map((v,k)=>(v+d[k])/2)
+  assert(shore(...from)>0 && shore(...to)>0,'dam does not reach both banks')
+  const dam=systems.bridges.group.getObjectByName('structure-8')
+  for(let i=1;i<100;i++){
+    const [x,y]=from.map((v,k)=>v+(to[k]-v)*i/100)
+    assert(!world.ctx.clear(x,y),'gap in dam collision cross-section at '+i)
+    if(i%10===0&&shore(x,y)<-2){
+      for(const level of [0,.5,.85]){
+        const z=world.ctx.base(x,y)*level
+        const ray=new Raycaster(new Vector3(x-25,z,-y),new Vector3(1,0,0),0,50)
+        assert(ray.intersectObject(dam).length,'gap in dam at '+[x,y,z])
+      }
+    }
+  }
   // Follow the centre of the lodge tunnel from underwater to its dry chamber.
   // The check includes the pond bed and the actual rendered sticks and shell.
   const [x,y]=sites[7],s=world.ctx.scale(7)
@@ -247,20 +323,98 @@ function verifyTree(){
       tallest=Math.max(tallest,mesh.geometry.boundingBox.max.y*m.elements[5])
     }
   }
-  const [x,y]=sites[23],bounds=new Box3()
-  let height=0
+  const [x,y]=sites[23],bounds=new Box3(),color=new Color()
+  let height=0,threshold=0,stumpRadius=0
   for(const mesh of systems.homes.group.children){
     if(!mesh.isInstancedMesh)continue
     mesh.geometry.computeBoundingBox()
     for(let i=0;i<mesh.count;i++){
       mesh.getMatrixAt(i,m)
-      if(Math.hypot(m.elements[12]-x,m.elements[14]+y)>70)continue
+      const [u,v,z]=[m.elements[12],-m.elements[14],m.elements[13]]
+      if(Math.hypot(u-sites[25][0],v-sites[25][1])<.1 && mesh.geometry.type==='CylinderGeometry'){
+        mesh.getColorAt(i,color)
+        if(color.getHex()===0x77442a)stumpRadius=Math.max(stumpRadius,m.elements[0])
+      }
+      if(Math.hypot(u-x,v-y)>70)continue
+      if(mesh.geometry.type==='BoxGeometry'){
+        mesh.getColorAt(i,color)
+        if(color.getHex()===0x95745a)threshold=z-world.ctx.base(x,y)
+      }
       bounds.copy(mesh.geometry.boundingBox).applyMatrix4(m)
       height=Math.max(height,bounds.max.y-world.ctx.base(x,y))
     }
   }
   const factor=height/(tallest*world.ctx.scale(23))
   assert(factor>=2.99 && factor<3.25,'height ratio '+factor)
+  assert(threshold/world.ctx.scale(23)>46,'squirrel doorway too low')
+  assert(stumpRadius/world.ctx.scale(25)>5.8,'stump radius too small')
+}
+function verifyPlants(){
+  const {botany}=systems.plants.api
+  assert(botany.sapling+botany.coppice>190 && botany.snag>0 && botany.stump>90)
+  const around=(x,y,r)=>systems.plants.shadows.filter(([u,v,,,tree])=>tree&&Math.hypot(u-x,v-y)<r).length
+  assert(around(...sites[27],22)>=4,'mole should be among trees')
+  assert(around(ex,ey,16)>=3,'unconcealed hill entry')
+  assert(!botany.capRed && botany.capBolete+botany.capChanterelle>=220)
+  assert(botany.capSaffron>1700 && botany.needles>=botany.capSaffron)
+  const cam=new PerspectiveCamera(90,1,.01,1000),m=new Matrix4()
+  // A steep slope hides the upper belt from a camera over the lower one.
+  // Inspect both heights in each quadrant, counting caps near the target
+  // rather than those visible at the edge of the camera frustum.
+  const patches=[sites[13]]
+  for(const dx of [-1,1])for(const dy of [-1,1]){
+    for(const offset of [21,65])patches.push([hx+dx*offset,hy+dy*offset])
+  }
+  for(const point of patches){
+    const [x,y]=point,upper=point!==sites[13]
+    cam.position.set(x,world.ctx.surface(x,y)+19,-y)
+    cam.lookAt(x,0,-y)
+    systems.plants.api.update(cam)
+    let caps=0
+    for(const mesh of systems.plants.group.children){
+      if(!mesh.name.startsWith('cap'))continue
+      mesh.geometry.computeBoundingBox()
+      const {min,max}=mesh.geometry.boundingBox
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,m)
+        const [u,v,z]=[m.elements[12],-m.elements[14],m.elements[13]]
+        assert.equal(mesh.name.startsWith('capSaffron'),upper,'wrong mushroom species')
+        const width=(max.x-min.x)*Math.hypot(m.elements[0],m.elements[2])*settings.unit
+        assert(width>.025&&width<.24,'unrealistic cap size '+width+' m')
+        assert(Math.abs(z-world.ctx.surface(u,v))<.01,'mushroom off the ground')
+        if(upper){
+          const r=Math.hypot(hx-u,hy-v)
+          assert(r>layers.skylight[0].properties.radius && r<hill.radius*.57)
+        }
+        if(Math.hypot(x-u,y-v)<14)caps++
+      }
+    }
+    assert(caps>20,'mushroom patch missing at '+[x,y]+', found '+caps)
+  }
+  // Inspect actual flower positions in every 8-unit interior cell.
+  const [mx,my]=sites[21]
+  cam.position.set(mx,130,-my)
+  cam.lookAt(mx,0,-my)
+  systems.plants.api.update(cam)
+  const flowers=['blue','poppy','sun','cream']
+  assert(flowers.every(name=>botany[name]>400))
+  const cells=new Set()
+  let count=0
+  for(const mesh of systems.plants.group.children){
+    if(!flowers.includes(mesh.name.split(' ')[0]))continue
+    for(let i=0;i<mesh.count;i++){
+      mesh.getMatrixAt(i,m)
+      const x=m.elements[12],y=-m.elements[14]
+      cells.add(Math.floor(x/8)+256*Math.floor(y/8));count++
+    }
+  }
+  assert(count>=4400,'sparse meadow')
+  const outline=layers.meadow[0].geometry.coordinates[0]
+  for(let x=4;x<W;x+=8)for(let y=4;y<H;y+=8){
+    if(Math.hypot(x-mx,y-my)>120)continue
+    if(within(x,y,'meadow') && distance(x,y,outline)>6)
+      assert(cells.has(Math.floor(x/8)+256*Math.floor(y/8)),'empty meadow cell at '+[x,y])
+  }
 }
 function check(name){
   const start=routeSamples
@@ -268,9 +422,11 @@ function check(name){
   verifyGeometry()
   verifyBanks()
   verifyTree()
+  verifyPlants()
+  verifyMotion()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('Atlas 02 / default')
+check('3D 03 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -283,54 +439,115 @@ settings.sizes[23]=1.2
 world.rebuild('homes')
 assert.equal(systems.bridges.group,bridges,'house scale change replaced bridges')
 assert.equal(systems.land.group,intact)
-for(const [unit,relief,density,scale] of [[.12,.65,1.5,1.25],[.23,1.5,.4,.75]]){
+for(const [unit,relief,density,scale] of [[.16,.65,1.5,1.25],[.32,1.5,.4,.75]]){
   Object.assign(settings,{unit,relief,density,sizes:Object.fromEntries(Object.values(groups).flat().map(i=>[i,scale]))})
   world.rebuild()
   assert.equal(scene.children.length,before,'old scene groups leaked')
   check('Scale '+[unit,relief,density,scale].join('/'))
 }
+// The live territory slider changes units without reloading the world.
+// Re-check the submerged dam profile after doubling depth in model units.
+const houses=systems.homes.group
+settings.unit=.16
+world.rebuild('unit')
+assert.equal(scene.children.length,before)
+assert.equal(systems.homes.group,houses,'territory change replaced the houses')
+verifyBanks()
 console.log('Passed 36 locations, 189 depth samples, hollow hill, elevated cave, road and barrier collisions, LOD and settings')
 console.log('Verified giant tree height, lake relief, winding trails, flooded reeds, nest, submerged camera and lodge passage')
 
-// Walk using the very same substeps and height computation as the controller.
-Object.assign(settings,defaults())
-world.rebuild()
-const player=createWalker(world),p=player.state
-for(const id of ids){
- player.visit(id)
- assert.equal(p.selected,id)
- assert([p.x,p.y,p.z,p.yaw,p.pitch].every(Number.isFinite),'bad view '+id)
- if(!p.flight)assert(Math.abs((p.z-world.walk(p.x,p.y))*settings.unit-1.1)<1e-6)
-}
-for(const [id,n,axis,goal] of [[16,77,'y',641],[20,196,'y',hy],[35,47,'x',904]]){
- player.visit(id)
- for(let i=0;i<n;i++)player.step(.1,1,0,0,false)
- assert(p[axis]>goal,'cannot walk to '+id)
- assert.equal(p.z,world.walk(p.x,p.y)+player.eye())
-}
-for(const id of [10,12]){
- player.visit(id)
- for(let i=0;i<155;i++)player.step(.1,1,0,0,false)
- assert(p.y>sites[id][1]+30,'bridge path obstructed '+id)
-}
-player.top(390/844,79)
-assert(p.flight&&p.pitch===-Math.PI/2)
-player.mode(false)
-assert(Number.isFinite(world.walk(p.x,p.y)))
-player.mode(true)
-assert(p.flight)
-console.log('All 36 inspection views, eye height, ford, hill, cave, bridges and landing verified')
+console.log('All 36 views, eleven alternate angles, flight direction, walking, swimming and climbing verified')
 
-for(const id of [2,7,20,30,35]){
- player.visit(id)
- const initial={...p}
- assert(player.angleLabel())
- player.otherView()
- assert.equal(p.selected,id)
- assert(p.other && Number.isFinite(p.z))
- if(id===7)assert(p.z<0)
- if(id===2)assert(!p.flight && Number.isFinite(world.walk(p.x,p.y)))
- player.otherView()
- assert.deepEqual(p,initial)
+// Use the actual controller for every drive, including the transitions across
+// the lake shore and under water without a separate vertical input.
+function verifyMotion(){
+  const player=createWalker(world),p=player.state
+  const unit=settings.unit
+  for(const id of ids){
+    player.visit(id)
+    assert.equal(p.selected,id)
+    assert([p.x,p.y,p.z,p.yaw,p.pitch].every(Number.isFinite),'bad view '+id)
+    if(!p.flight&&!p.swim)assert(Math.abs((p.z-world.walk(p.x,p.y))*unit-1.1)<1e-6)
+  }
+  for(const id of [2,3,5,7,8,19,20,22,24,30,35]){
+    player.visit(id)
+    const initial={...p}
+    assert(player.angleLabel())
+    player.otherView()
+    assert.equal(p.selected,id)
+    assert(p.other && Number.isFinite(p.z))
+    if(id===3)assert(!p.flight&&p.swim)
+    if(id===7)assert(p.z<0)
+    if([2,22,35].includes(id))assert(!p.flight && Number.isFinite(world.walk(p.x,p.y)))
+    player.otherView()
+    assert.deepEqual(p,initial)
+  }
+  for(const [id,goal] of [[16,641],[20,hy],[10,sites[10][1]+30],[12,sites[12][1]+30]]){
+    player.visit(id)
+    for(let i=0;i<450&&p.y<=goal;i++){
+      player.step(.1,1,0,0,false)
+      assert(!p.swim,'walking route requires swimming at '+id)
+    }
+    assert(p.y>goal,'cannot walk to '+id)
+    assert.equal(p.z,world.walk(p.x,p.y)+player.eye())
+  }
+  // No teleport to the cave. Turn at the ledges and walk through the portal.
+  player.visit(35)
+  assert(!p.flight && p.z<player.eye()+10,'portal should not be the default viewpoint')
+  for(const [x,y] of [...systems.land.api.climb,[900,90]]){
+    const dx=x-p.x,dy=y-p.y,seconds=Math.hypot(dx,dy)*unit/1.85
+    p.yaw=Math.atan2(dx,dy)
+    const n=Math.ceil(seconds/.09)
+    for(let i=0;i<n;i++)player.step(seconds/n,1,0,0,false)
+    assert(Math.hypot(x-p.x,y-p.y)<.01,'climb blocked at '+[x,y])
+  }
+  player.top(390/844,79)
+  assert(p.flight&&p.pitch===-Math.PI/2)
+  player.mode(false)
+  assert(Number.isFinite(world.walk(p.x,p.y)))
+  player.mode(true)
+  assert(p.flight)
+
+  Object.assign(p,{x:306,y:630,z:13,yaw:.73,pitch:-.94})
+  const expected=new Vector3(Math.sin(p.yaw)*Math.cos(p.pitch),Math.cos(p.yaw)*Math.cos(p.pitch),Math.sin(p.pitch))
+  player.step(.08,1,0,0,false)
+  const direction=new Vector3(p.x-306,p.y-630,p.z-13).normalize()
+  assert(direction.distanceTo(expected)<1e-6,'flight does not follow camera')
+  for(let i=0;i<14;i++)player.step(.08,1,0,0,false)
+  assert(p.z<0 && p.z>world.ctx.base(p.x,p.y),'flight failed to dive or went under bed')
+  p.pitch=1.05
+  for(let i=0;i<20;i++)player.step(.08,1,0,0,false)
+  assert(p.z>0,'unable to fly back out of water')
+
+  // In all four water bodies descend vertically, switch modes underwater,
+  // and try to keep descending. Both camera modes must stop above the bed.
+  for(const [name,x,y,depth] of soundings){
+    Object.assign(p,{x,y,z:8,yaw:0,pitch:-Math.PI/2})
+    for(let i=0;i<100;i++)player.step(.1,1,0,0,false)
+    assert(p.flight && p.z*unit < -depth+.5 && p.z>world.ctx.base(x,y),name+' flight depth')
+    player.mode(false)
+    for(let i=0;i<5;i++)player.step(.1,1,0,0,false)
+    assert(p.swim && !p.flight && Math.abs(p.z*unit+depth-1.10)<.02,name+' submerged landing')
+    const z=p.z
+    player.mode(true)
+    assert(p.flight && p.z===z,name+' switching to flight should not force resurfacing')
+  }
+  Object.assign(p,{x:300,y:503,z:8,yaw:0,pitch:0})
+  player.mode(false)
+  assert(!p.swim && p.z>0)
+  for(let i=0;i<200&&p.y<580;i++)player.step(.10,1,0,0,false)
+  assert(p.swim&&!p.flight && Math.abs(p.z*unit-.18)<.001,'swimming must start at the surface')
+  p.pitch=-1.18
+  for(let i=0;i<50;i++){
+    player.step(.10,1,0,0,false)
+    assert(p.z>world.walk(p.x,p.y),'swimmer under the lake bed')
+  }
+  assert(p.z*unit<-3&&!p.flight,'swimmer cannot dive')
+  p.pitch=1.18
+  for(let i=0;i<50;i++)player.step(.10,1,0,0,false)
+  assert(p.swim&&p.z>0,'swimmer cannot resurface')
+  p.pitch=0;p.yaw=Math.PI
+  for(let i=0;i<300&&p.y>505;i++)player.step(.10,1,0,0,false)
+  assert(p.y<=505&&!p.swim&&!p.flight,'unable to walk out of water')
+  assert.equal(p.z,world.walk(p.x,p.y)+player.eye())
 }
-console.log('All five secondary viewpoints and return paths passed')

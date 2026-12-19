@@ -32,6 +32,7 @@ function baseMap(){
 }
 export function initAtlas(player,go){
  const map=baseMap(),mini=$('radar').getContext('2d'),panel=$('paper').getContext('2d')
+ const offsets={1:[-38,32],2:[34,-32],4:[-12,15],6:[-15,10],11:[15,-18],19:[-53,0],20:[53,0],22:[0,53],23:[0,-53],24:[36,17],25:[-45,10],26:[5,-56],34:[0,-9],36:[10,55]}
  for(const [id,name] of Object.entries(names)){
   const btn=document.createElement('button')
   const marker=document.createElement('button')
@@ -40,10 +41,12 @@ export function initAtlas(player,go){
   btn.dataset.name=name.toLocaleLowerCase('ru')
   marker.textContent=id;marker.title=name
   btn.onclick=marker.onclick=()=>go(+id)
-  const offsets={1:[-38,32],2:[34,-32],19:[-48,0],20:[48,0],22:[0,48],23:[0,-48],24:[-101,38],25:[-36,-16],26:[54,-62],34:[0,-9],36:[0,41]}
+  marker.setAttribute('aria-label',id+' · '+name)
   const [x,y]=sites[id],[dx,dy]=offsets[id]??[0,0]
-  const ratio=Math.max(.69,Math.min(1,430/window.innerWidth))
-  marker.style.left=(x+dx*ratio)*100/W+'%';marker.style.top=(H-y-dy*ratio)*100/H+'%'
+  // Keep markers in the chart and space close pairs on phone screens.
+  // The offsets change only the buttons, not positions or destinations.
+  marker.style.left='clamp(11px, calc('+x*100/W+'% + '+dx*.24+'px), 100% - 11px)'
+  marker.style.top='clamp(11px, calc('+(H-y)*100/H+'% - '+dy*.24+'px), 100% - 11px)'
   $('places').append(btn);$('spots').append(marker)
  }
  $('query').oninput=()=>{

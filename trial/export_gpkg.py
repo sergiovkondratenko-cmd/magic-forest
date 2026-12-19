@@ -1,5 +1,6 @@
 """Convert the effective atlas into geometry layers in a local engineering CRS."""
 import json
+import math
 from pathlib import Path
 from osgeo import gdal,ogr,osr
 
@@ -11,39 +12,57 @@ groups={}
 for feature in model['features']:
     groups.setdefault(feature['properties']['layer'],[]).append(feature)
 crs=osr.SpatialReference()
-crs.SetLocalCS('Magic Forest 3D 02')
+crs.SetLocalCS('Magic Forest '+model['version'].replace('-',' '))
 crs.SetLinearUnits('atlas unit',model['metres_per_unit'])
 target=str(out/'forest.gpkg')
 driver=ogr.GetDriverByName('GPKG')
 if Path(target).exists():
     driver.DeleteDataSource(target)
 ds=driver.CreateDataSource(target)
+
+def encode(value):
+    if isinstance(value,(dict,list)):
+        return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(',',':'))
+    return value
+
+# Also retain the vertical datum and procedural totals when the GeoPackage
+# is opened without local.json. The metadata does not add another GIS layer.
+metadata={k.upper():str(encode(v)) for k,v in model.items() if k not in ('type','features')}
+ds.SetMetadata(metadata)
+
 def feature_geometry(f):
     geom=ogr.CreateGeometryFromJson(json.dumps(f['geometry']))
     assert geom.IsValid() and geom.IsSimple()
     return geom
+
 for name,items in groups.items():
     layer=ds.CreateLayer(name,crs,feature_geometry(items[0]).GetGeometryType())
     fields={}
     for item in items:
         for k,v in item['properties'].items():
-            fields[k]=ogr.OFTReal if isinstance(v,(int,float)) else ogr.OFTString
-    for k,kind in fields.items():
+            fields.setdefault(k,set()).add(type(v))
+    for k,types in fields.items():
+        kind=ogr.OFTInteger64 if types=={int} else ogr.OFTReal if types<={float,int} else ogr.OFTString
         layer.CreateField(ogr.FieldDefn(k,kind))
     layer.StartTransaction()
     for item in items:
         f=ogr.Feature(layer.GetLayerDefn())
         f.SetGeometry(feature_geometry(item))
         for k,v in item['properties'].items():
-            f.SetField(k,json.dumps(v) if isinstance(v,list) else v)
+            f.SetField(k,encode(v))
         layer.CreateFeature(f)
     layer.CommitTransaction()
 ds=None
 ds=ogr.Open(target)
 assert ds.GetLayerCount()==len(groups)
+for key,value in metadata.items():
+    assert ds.GetMetadataItem(key)==value,key
 for name,items in groups.items():
     layer=ds.GetLayerByName(name)
     assert layer.GetFeatureCount()==len(items)
+    assert math.isclose(layer.GetSpatialRef().GetLinearUnits(),model['metres_per_unit'])
     for record,original in zip(layer,items):
         assert record.GetGeometryRef().ExportToIsoWkb()==feature_geometry(original).ExportToIsoWkb()
+        for k,v in original['properties'].items():
+            assert record.GetField(k)==encode(v),(name,k,record.GetField(k),v)
 print('GeoPackage verified',len(groups),'layers,',len(model['features']),'features')

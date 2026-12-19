@@ -217,7 +217,7 @@ export function buildHomes(c) {
     box('#793c1e',0,18*s,0,2*w+7,1.46,1.34)
     aim(5,x+35*sin(angle),y-35*cos(angle),x,y,h+7*s)
     const [fx,fy]=c.sites[6]
-    aim(6,fx-10,fy-24,fx,fy,c.base(fx,fy)+4)
+    aim(6,738,914,fx+8,fy,c.base(fx,fy)+4.5)
   }
 
   // Large bush and a doorway tucked under its front edge, kept distinct.
@@ -340,20 +340,24 @@ export function buildHomes(c) {
 
   // Reed nest built from crossing bent twigs. Duck with folded wings.
   {
-    const [x,y]=c.sites[15],s=c.scale(15),h=Math.max(.1,c.base(x,y))
+    const [x,y]=c.sites[15],s=.72*c.scale(15),h=.09
     locate(x,y,h,s,PI)
-    // Raised hummock rooted in the submerged bed, tucked into the rushes.
-    const bottom=c.base(x,y)/s
-    ball('#59412b',0,bottom*.56,0,3.52,1.45-bottom*.68,3.57)
-    for(let i=0;i<60;i++){
-      const t=i*tau/60, r=3.42+rand()*.58
-      stick(picks(['#83713b','#847333','#696733']),[2.5*cos(t),bottom,2.5*sin(t)],
-        [r*cos(t+.26),.16+rand()*.75,r*sin(t+.26)],.11,taper)
+    // The woven raft of bent reeds floats just above the water. Extend
+    // individual stems out of the rim, leaving a tangled, uneven edge.
+    ball('#5f472e',0,.07,0,3.3,.70,3.24)
+    ball('#785536',0,.46,0,2.95,.48,2.94)
+    const straw=['#ae7c40','#846035','#dec38a','#b88d47','#76472a','#d4a34e']
+    for(let i=0;i<76;i++){
+      const t=i*tau/76, r=3.15+rand()*1.02
+      const l=rand()*1.18
+      stick(picks(straw),[2.18*cos(t),-.21,2.1*sin(t)],
+        [(r+l)*cos(t+.52),.04+rand()*.51,(r+l)*sin(t+.52)],.071+rand()*.084,taper)
     }
-    for(let j=0;j<74;j++){
-      const t=j*tau/74, r=2.6+rand()*.7, e=rand()*.92+.23
-      stick(picks(['#d59443','#a87139','#d6ae65','#95632e']),[r*cos(t),e,r*sin(t)],
-        [r*cos(t+.78),e+rand()*.63,r*sin(t+.78)],.13)
+    for(let j=0;j<114;j++){
+      const t=j*tau/37,r=2.38+rand()*.72,e=rand()*.69+.32
+      const end=[(r+.64)*cos(t+.94),e+rand()*.53,(r+.64)*sin(t+.94)]
+      stick(picks(straw),[r*cos(t),e,r*sin(t)],end,.085+rand()*.058,taper)
+      if(j%3===0)stick('#baac69',end,[end[0]+rand()-.5,end[1]+rand()*.72,end[2]+rand()-.5],.046)
     }
     for(const side of [-1,1])ball('#e3dfc0',side*1.3,1.3,1.4,.48,.61,.46)
     ball('#865333',0,1.98,0,2.1,1.24,1.13)
@@ -371,7 +375,7 @@ export function buildHomes(c) {
       ball('#ffffff',-1.86,3.96,side*.92,.049,.044,.03)
     }
     c.block(x,y,2.6*s);c.shadow(x,y,5*s)
-    aim(15,x+1.55*s,y+Math.max(7.3,9*s),x,y,h+2.38*s)
+    views[15]=[x+1.55*s,y+9.8*s,x,y,-.285,h+5.12*s]
   }
 
   // Raised squirrel house and immense spreading canopy, page 7.
@@ -456,7 +460,11 @@ export function buildHomes(c) {
     for(let j=0;j<5;j++)spray(radial(j*tau/5,22,244+13*seed()),22)
     ball('#7ea538',0,height-29,0,32,29,32)
     for(let j=0;j<8;j++)ball(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15)
-    // Smaller living branches frame the squirrel as seen from Katya's height.
+    // The fork, its perch and the hollow follow the bend of the trunk at
+    // 49.5 plan units above the roots (about 12 m at the trial scale).
+    const sill=49.5, rise=h+(sill-13.5)*s
+    const ax=x+.9*s,ay=y+.94*s
+    locate(ax,ay,rise,s)
     for(const side of [-1,1]){
       const crook=[side*14,28+side*2,-2]
       stick('#764223',[side*4,20,-1],crook,2.5,taper)
@@ -468,11 +476,18 @@ export function buildHomes(c) {
         spray(tip,4.5+seed()*1.83)
       }
     }
-    // Side bough, and the squirrel perched near the window.
+    // Grow a thick bough out of the left of the trunk, with a low fork
+    // behind the squirrel and irregular roots around its junction.
+    stick('#734321',[-2,7.5,2.4],[-7.6,12.7,1.1],2.46,taper)
     stick('#75492d',[-4,10.5,1],[-10.4,14,1],2.06,taper)
     stick('#6e4225',[-10.4,14,1],[-19,14,0],1.25,taper)
     stick('#815231',[-18,14,0],[-22,16,-2],.76,taper)
+    stick('#835029',[-14,13.9,.6],[-18.7,16.4,-4.7],.53,taper)
+    stick('#774627',[-18.7,16.4,-4.7],[-21.3,18.4,-4.2],.34,taper)
     spray([-24,16.2,-2],2.9)
+    // Scale around the animal's feet to keep them on the same perch.
+    const animal=.7
+    locate(ax-11.8*(1-animal)*s,ay-(1-animal)*s,rise+14.9*(1-animal)*s,s*animal)
     ball('#b14f1e',-12,16.5,1,1.61,1.96,1.23,[0,0,-.45])
     ball('#edba75',-10.98,16.32,1.4,.71,1.26,.92,[0,0,-.43])
     ball('#c56226',-10.55,18,1,1.15,1.07,1.13)
@@ -488,14 +503,21 @@ export function buildHomes(c) {
       ball('#a13f15',-11.7,15.36,1+side*.86,1.32,.56,.57)
       ball('#a74816',-10.47,16.81,1+side*.69,.86,.36,.33,[0,0,-.2])
     }
-    locate(x,y,h+13.5*s,c.scale(22))
+    const house=c.scale(22)*.79
+    locate(ax,ay,h+sill*s,house)
     // Anchor against the trunk regardless of the per-feature size setting.
-    const z=8.15*s/c.scale(22)
+    const z=7.2*s/house
     ball('#522d19',0,3.15,z-.54,2.87,3.99,1.12)
+    for(const side of [-1,1]){
+      const arch=[[side*2, -1.7,z-1.25],[side*2.75,1.8,z-.47],
+        [side*2.62,4.45,z-.35],[side*1.75,6.32,z-.4],[side*.37,7.28,z-.7]]
+      for(let i=1;i<arch.length;i++)
+        stick(i%2?'#916037':'#7f4f2a',arch[i-1],arch[i],.68,taper)
+    }
     door(0,0,z+.55,4.1,6.36,'#7f4322')
     c.block(x,y,9*s);c.shadow(x,y,17*s)
     c.treeShadow(x,y,70*s,height*s)
-    aim(22,x-10*s,y-29*s,x-4.5*s,y-5*s,16*s+h)
+    views[22]=[ax-8*s,ay-25*s,ax-4.7*s,ay-3.2*s,-.048,h+(sill+3.8)*s]
     views[23]=[x+282*s,y-137*s,x,y,-.122,h+height*s*.64]
   }
 
@@ -503,22 +525,25 @@ export function buildHomes(c) {
   {
     const [x,y]=c.sites[25],[u,v]=c.sites[26]
     const s=c.scale(25),ds=c.scale(26),h=c.base(x,y),base=c.base(u,v)
+    // Widen the cut face and roots, keeping a child-height seat and
+    // the hare and doorway independently sized.
+    const width=1.25
     locate(x,y,h,s)
-    add(post,'#77442a',0,1.07,0,4.83,6.15,4.83)
+    add(post,'#77442a',0,1.07,0,4.83*width,6.15,4.83*width)
     for(let j=0;j<23;j++){
       const t=tau*j/23
-      const p=(r,h)=>[r*cos(t),h,r*sin(t)]
+      const p=(r,h)=>[width*r*cos(t),h,width*r*sin(t)]
       const r=5+rand()*2
-      stick(picks(oak),p(r,-.61),p(4.76,4.05),.78,taper)
+      stick(picks(oak),p(r,-.61),p(4.76,4.05),.78*width,taper)
     }
     for(let j=0;j<10;j++){
-      const r=4.83-.45*j
+      const r=(4.83-.45*j)*width
       add(post,j%2?'#e9ae5f':'#d6954b',0,4.09+.024*j,0,r,.19,r)
     }
-    c.shadow(x,y,9*s);c.block(x,y,5*s)
+    c.shadow(x,y,9*s*width);c.block(x,y,5*s*width)
     // A small hare sitting beside the old stump, illustration 3.
-    const hx=x-6.2*s,hy=y-5*s
-    locate(hx,hy,c.base(hx,hy),s,.87)
+    const hx=x-6.2*s*width,hy=y-5*s*width
+    locate(hx,hy,c.base(hx,hy),s*.7,.87)
     ball('#b97842',0,1.17,0,1.1,1.3,1.12)
     ball('#eeddb4',0,1.36,.69,.71,1.09,.59)
     ball('#ffebd4',0,.6,-1.03,.48,.54,.44)
@@ -533,13 +558,15 @@ export function buildHomes(c) {
       ball('#f5d1a1',a*.24,2.32,1.13,.37,.29,.28)
     }
     ball('#6d3c34',0,2.43,1.4,.16,.13,.16)
-    c.shadow(hx,hy,2.4*s)
+    c.shadow(hx,hy,1.7*s)
     locate(u,v,base,ds)
     const length=hypot(u-x,v-y)/ds
-    ball('#815128',0,-.3,-.43*length,2.92,3.66,.62*length)
+    // The mound reaches the stump at the back and meets the door at
+    // the front without growing through the planks as the two sites move.
+    ball('#815128',0,-.3,-.5*length,2.92,3.66,.5*length+.76)
     door(0,.02,.8,2.46,2.64)
     c.block(u,v,1.76*ds)
-    aim(25,x-7,y-18,x,y,h+2.85*s)
+    aim(25,x-7,y-21,x-1,y-3,h+2.55*s)
     aim(26,u+2,v-11,u,v,base+1.53*ds)
   }
   {

@@ -1,5 +1,8 @@
 // Local revisions to atlas 02. Keep the original file byte-identical and
 // derive one set of geometry for rendering, navigation, map and export.
+import {wetlands} from './marsh.js'
+import {expandMountains} from './massifs.js'
+import {regrow} from './regrowth.js'
 import atlas from './atlas.json' with {type:'json'}
 export const model=JSON.parse(JSON.stringify(atlas))
 const features=k=>model.features.filter(f=>f.properties.layer===k)
@@ -49,13 +52,8 @@ route(2,[...roads[2].geometry.coordinates.slice(0,7),...curve([[844,275],[838,32
 route(9,[...roads[9].geometry.coordinates.slice(0,-1),fork])
 route(11,curve([foot,[690,742],[746,736],[803,712],[853,671],[891,613],[909,548],fork]))
 route(12,[...roads[12].geometry.coordinates.slice(0,3),...curve([[438,482],[475,548],[504,611],[546,673],[595,716],foot])])
-// The old cutting now reaches the southern foot. Replant only points
-// displaced by the change, using the same species and a fixed sequence.
-const clearing=[[348.1,302.05],[408.34,380.06],[500,412],[549,386],[601,351],[654,332],[704,329],[749,335],[804,357],[811,306],[743.5,218.65],[600.65,198.13],[455.11,229.98],[368.54,239.29],[348.1,302.05]]
-set('clearing',24,clearing);point(24,598,318)
 let seed=1967
 const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-const taken=[]
 for(const f of features('vegetation')){
  let [x,y]=f.geometry.coordinates
  if(f.properties.link==='20'){
@@ -64,50 +62,37 @@ for(const f of features('vegetation')){
   const d=hypot(x-X,y-Y)
   if(d>R-1){x=X+(x-X)*(R-1)/d;y=Y+(y-Y)*(R-1)/d}
   f.properties.z=H*(1-hypot(x-X,y-Y)/R)
- }else{
-  const valid=()=>{
-   if(hypot(x-X,y-Y)<R+4||Math.abs(x-X)<9&&y>275||
-      hypot(x-616,y-287)<23||hypot(x-792,y-335)<16||
-      taken.some(([a,b])=>hypot(a-x,b-y)<7))return false
-   let ok=false
-   for(let i=1;i<clearing.length;i++){
-    const [a,b]=clearing[i-1],[u,v]=clearing[i]
-    if((b>y)!=(v>y)&&x<a+(u-a)*(y-b)/(v-b))ok=!ok
-   }
-   return ok
-  }
-  while(!valid()){x=357+rand()*445;y=213+rand()*195}
-  taken.push([x,y])
  }
  f.geometry.coordinates=[x,y]
 }
 // Hedgehog's spur, now about 70 cm across, still meets the main fork.
-route(5,curve([[122.32,918.23],[117,934],[103,953],[106,971],[102,984],[88,1000],[86,1014],[94,1030],[89.94,1047.62]]),4.4)
+route(5,curve([[122.32,918.23],[117,934],[103,953],[106,971],[102,984],[88,1000],[86,1014],[94,1030],[89.94,1047.62]]),3.1)
 // Illustration 14, looking east from the western end of the lake. The
 // northern lane and southern village retain their existing positions.
 const spine=curve([[375.51,1091.13],[398,1107],[431,1109],[480,1096],[541,1129],[574,1132],[628,1106],[678,1119],[712,1116],[764,1090],[824,1100],[867,1090],[885.79,1097.56]],7)
 const side=s=>spine.map(([x,y],i)=>{
  const t=i/(spine.length-1)
- const half=min(1,sqrt(min(t,1-t)*13))*(13.1+1.6*sin(t*PI*6)-2*t)
+ const half=1.28*min(1,sqrt(min(t,1-t)*13))*(13.1+1.6*sin(t*PI*6)-2*t)
  return [x,y+s*half]
 })
 set('water',3,[...side(1),...side(-1).reverse().slice(1)])
-point(7,1313.44,1015);point(15,158.82,705)
-set('reeds',null,[[109,682],[134.44,697.23],[206.07,731.5],[295.17,768.44],[296,754],[260,742],[239,734],[204,717],[177,709],[150,691],[123,680],[109,682]])
-// Alternating rock spurs, two constrictions and bends on the gorge floor.
-// The path still passes through the author's marker at the middle.
-const bends=[[1235.01,525.71],[1239,495],[1261,467],[1262,446],[1291,413],[1288,391],[1299.9,375.73],[1326,356],[1324,331],[1351,307],[1358,280],[1378.24,256.95]]
-const trail=curve(bends,7)
-set('gorge',30,trail,{symbol_width:8.5})
-for(const id of [31,29]){
- const ring=one('rock',id).geometry.coordinates[0]
- const wall=[]
- for(let i=5;i<=68;i+=3){
-  const [x,y]=trail[i],d=21+5*sin(.2*i+id)+2*cos(i*3.7)
-  if(id===31)wall.push([x-d,y])
-  else if(y<463)wall.unshift([x+d,y])
- }
- if(id===31)ring.splice(5,3,...wall)
- else ring.splice(6,2,...wall)
- ring[ring.length-1]=ring[0]
+point(7,1313.44,1015)
+regrow(model)
+wetlands(model)
+expandMountains(model)
+one('gorge',30).properties.symbol_width=8.5
+// Rain-worn side road on the eastern shoulder of the village hill.
+// Both ends coincide with the actual junction and centre of the open gate.
+const fence=one('fence',6).geometry.coordinates
+const gate=fence[0].map((x,i)=>(x+fence.at(-1)[i])/2)
+const branch=curve([roads[9].geometry.coordinates[3],[983,947],[953,945],[927,953],gate])
+model.features.push({type:'Feature',properties:{layer:'road',link:'5',symbol_width:11},
+ geometry:{type:'LineString',coordinates:branch}})
+one('village',4).properties.rise=68
+// Unit is .16 m in the previous release. The long lake had a maximum
+// inradius of 14.06289413 plan units, less than the 7/.45 depth cutoff.
+for(const f of features('water')){
+ const lake=f.properties.link==='3',multiplier=lake?20:5
+ const prior=(lake?14.06289413*.45:7)*.16
+ Object.assign(f.properties,{previous_max_m:prior,depth_factor:multiplier,max_depth_m:prior*multiplier})
 }

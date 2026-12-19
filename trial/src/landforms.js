@@ -1,8 +1,9 @@
+import {pineLitter} from './mycelium.js'
 import * as THREE from 'three';
 
 // Horizontal sections shared by the render mesh and the exported survey.
 // Absolute X coordinates on both faces leave a real opening through the shell.
-export function hillCrack(layers,unit=.16,relief=1) {
+export function hillCrack(layers,unit=.24,relief=1) {
   const {axis_x:x,axis_y:y,height,radius:R}=layers.hill[0].properties;
   const {apex_z,radius:Ri}=layers.cavity[0].properties;
   const {width_m,height_m}=layers.entry[0].properties;
@@ -203,37 +204,24 @@ export function buildLandforms(c) {
     }
   }
 
-  // Black cliffs. Keep the portal centred on the author's point. Cut back
-  // the west face to leave room for the elevated ledge shown on p. 18.
+  // Two enlarged ranges and their narrow, winding defile. The west wall
+  // folds around the mouth. Cut only the arch itself out of the recess.
   const [cx,cy]=c.sites[35], caveScale=min(1.55,max(.72,c.scale(35)));
-  const halfPortal=10*caveScale, caveLen=59*caveScale;
-  const landing=base(cx,cy)+34*relief, foot=cx-118, shelf=cx-29;
+  const halfPortal=9*caveScale, caveLen=59*caveScale;
+  const profile=layers.rock.find(f=>+f.properties.link===31).properties.ascent;
+  const landing=base(cx,cy)+profile.at(-1)[2]*relief;
   const trail=layers.gorge[0].geometry.coordinates;
-  const gorgeAt=(x,y)=>x<1115||y<165?0:range((82-c.distance(x,y,trail))/69);
+  const gorgeAt=(x,y)=>x<1120||y>600?0:range((82-c.distance(x,y,trail))/69);
   const rocks=layers.rock.map(f=>{
-    const line=f.geometry.coordinates[0];
-    const west=f.properties.link==='31';
-    const ring=[];
+    const line=f.geometry.coordinates[0],ring=[],peaks=f.properties.peaks;
     for(let j=1;j<line.length;j++){
       const a=line[j-1],b=line[j];
-      if (!west || a[0]>=cx || a[1]<cy-47 || a[1]>cy+91) ring.push(a);
-      if(!west||b[0]>cx+100)continue;
-      for(const sign of [-1,1]){
-        const y=cy+(sign===-1?-47:91);
-        if(a[1]<=y && y<b[1]){
-          const t=(y-a[1])/(b[1]-a[1]);
-          const footPoint=[mix(a[0],b[0],t),y];
-          // One wall drops away on the left of the ledge as in the book.
-          if(sign<0)ring.push(footPoint,[cx-36,cy-36],[cx-16,cy-halfPortal-13],[cx,cy-halfPortal]);
-          else ring.push([cx,cy+halfPortal],[cx+3,cy+halfPortal+14],[cx+12,cy+57],footPoint);
-        }
+      ring.push(a);
+      if(a[0]===cx&&b[0]===cx&&a[1]<cy&&b[1]>cy){
+        ring.push([cx,cy-halfPortal],[cx,cy+halfPortal]);
       }
     }
     ring.push(ring[0]);
-    const peaks=west?[
-      [855,71,118,77],[937,115,163,63],[1032,143,126,92],[1118,239,184,114],
-      [1220,380,155,80],[1257,208,125,86],[1186,310,107,60],[1095,104,90,60]
-    ]:[[1338,447,127,82],[1407,396,172,88],[1483,511,132,116],[1510,613,162,82]];
     const xs=ring.map(a=>a[0]),ys=ring.map(a=>a[1]);
     return {ring,peaks,minX:min(...xs),maxX:max(...xs),minY:min(...ys),maxY:max(...ys)};
   });
@@ -244,10 +232,16 @@ export function buildLandforms(c) {
     let highest=0;
     for(const [u,v,h,r] of m.peaks){
       const a=x-u,b=y-v;
-      highest=max(highest,h*(1-hypot(a-.22*b,b*.88)/r));
+      // A crag's shoulder is warped by the strata around it, then cut by
+      // the neighbouring crag. Keep the summit coordinates themselves fixed.
+      const warped=hypot(a-.23*b+4*sin(b*.076),b*.90+3*sin(a*.081));
+      // Broaden each shoulder and break up the silhouette with folds.
+      const shape=warped/(r*1.14);
+      const fold=sin(a*.066+b*.032)*cos(b*.048-a*.018);
+      highest=max(highest,h*(1-shape**1.38+.12*fold*range(shape*4)));
     }
     const ridge = sin(x*.081+y*.05)+sin(y*.133-x*.047)*.65+cos(x*.2+y*.16)*.32;
-    const rise=range(d/55);
+    const rise=range(d/51);
     // The gorge is bounded by tall dark cliffs. The opposite side of each
     // range climbs from a broken apron of talus towards the same ridgeline.
     const gorge=gorgeAt(x,y);
@@ -257,9 +251,11 @@ export function buildLandforms(c) {
     // independently shrinks terrain and enlarges the entrance.
     const gap=hypot(max(cx-x,0,x-cx-caveLen),y-cy);
     const cover=(landing+1.7*portalHeight+3)*range(1+(3*halfPortal+12-gap)/49);
-    return max(cover,2.5+relief*(21+41*cliff+25*gorge+9*ridge+rise*(73-25*cliff+highest+10*sin(x*.27+y*.31))));
+    const layersOfStone=31*sin(x*.033-y*.021)+18*cos(y*.05+x*.011)+11*sin(x*.27+y*.31);
+    const apron=38+74*cliff+59*gorge+13*ridge;
+    return max(cover,2.5+relief*(apron+rise*(175-74*cliff+highest+layersOfStone)));
   }
-  const portalHeight=max(1.9/unit,17*caveScale);
+  const portalHeight=max(1.92/unit,13*caveScale);
   const arch=(v)=>portalHeight*(1-.48*abs(v)**1.15-.52*abs(v)**11)*(.99+.056*sin(v*7)+.021*sin(v*24));
   const darkSlate=['#38434a','#4e555b','#343d45','#494f5a','#404952','#525966'];
   for(const m of rocks){
@@ -274,7 +270,7 @@ export function buildLandforms(c) {
         const p=middle(u,v);
         divide(u,p,w);divide(p,v,w);
       } else {
-        const top=crest(a), tint=color(darkSlate[Math.floor(rnd()*6)]).lerp(color('#9ca5ac'),range((top[2]/relief-70)/275));
+        const top=crest(a), tint=color(darkSlate[Math.floor(rnd()*6)]).lerp(color('#909ba6'),range((top[2]/relief-130)/750));
         tri(top,crest(b),crest(d),tint);
       }
     }
@@ -284,7 +280,7 @@ export function buildLandforms(c) {
     // share all boundary vertices with the mountain cap above.
     for(let j=1;j<m.ring.length;j++){
       const a=m.ring[j-1],b=m.ring[j];
-      const lip=a[0]===cx&&b[0]===cx;
+      const lip=a[0]===cx&&b[0]===cx&&a[1]<cy&&b[1]>cy;
       const len=edge(a,b),nx=(b[1]-a[1])/len,ny=(a[0]-b[0])/len;
       const topSteps=2**max(0,Math.ceil(Math.log2(len/18)));
       const steps=lip?32:topSteps*4;
@@ -322,61 +318,98 @@ export function buildLandforms(c) {
     }
   }
 
-  // A sloping spur emerges from the foot of the massif and flattens
-  // into a projecting stone ledge. Both triangles and footsteps use the
-  // same sections so there is no jump from the valley to the cavern.
-  const spur=[];
-  for(let j=0;j<=26;j++){
-    const x=j<=20?mix(foot,shelf,j/20):mix(shelf,cx,(j-20)/6);
-    const u=range((x-foot)/(shelf-foot)), v=range((x-shelf)/(cx-shelf));
-    const half=mix(7+u*(11+1.3*sin(u*11)),halfPortal,v*v);
-    const z=mix(base(x,cy)+.04,landing,u*(1+u-u*u));
-    spur.push({x,half,z});
+  // Scramble along the shoulders of overlapping rock fins. The upper
+  // shelves double back behind a tall needle that masks the entrance.
+  // Heights and collisions use the same irregular triangles as the mesh.
+  const climb=[],ledges=[];
+  const ledgeStone=()=>color(darkSlate[Math.floor(6*rnd())],.95+.32*rnd());
+  const startZ=base(...profile[0].slice(0,2))+.04;
+  for(let i=1;i<profile.length;i++){
+    const a=profile[i-1],b=profile[i],length=hypot(a[0]-b[0],a[1]-b[1]);
+    const n=Math.ceil(length/5.5);
+    for(let j=0;j<n;j++){
+      const t=j/n,[x,y,h]=middle(a,b,t);
+      const z=mix(startZ,landing,h/profile.at(-1)[2]);
+      climb.push([x,y,z]);
+    }
+  }
+  climb.push([cx,cy,landing]);
+  function shelfTri(a,b,d){
+    tri(a,b,d,ledgeStone());
+    const u=b[0]-a[0],v=b[1]-a[1],w=d[0]-a[0],q=d[1]-a[1];
+    const det=u*q-v*w;
+    if(abs(det)>.0001)ledges.push({a,b,d,u,v,w,q,det});
+  }
+  let prev;
+  for(let i=0;i<climb.length;i++){
+    const p=climb[i], [x,y,z]=p, before=climb[max(0,i-1)],after=climb[min(i+1,climb.length-1)];
+    const dx=after[0]-before[0],dy=after[1]-before[1],inv=1/hypot(dx,dy);
+    const t=i/(climb.length-1), apron=range((x-cx+20)/20);
+    const row=[];
+    for(const s of [-1,1]){
+      const width=mix(4.1+sin(i*.74+s)*.94+rnd()*1.55,halfPortal,apron);
+      const at=(d,h)=>[x-s*dy*inv*d,y+s*dx*inv*d,h];
+      const edge=at(width,z+(rnd()-.54)*.68*(1-apron));
+      const side=[edge];
+      for(let j=1;j<=3;j++){
+        const d=width+range(t*9)*(1-apron)*(j*1.2+.82*rnd());
+        side.push(at(d,mix(edge[2],base(x,y)-.3,j/3)));
+      }
+      if(prev){
+        const old=prev[s];
+        shelfTri(prev.p,p,edge);
+        shelfTri(prev.p,edge,old[0]);
+        for(let j=1;j<=3;j++)quad(old[j-1],side[j-1],side[j],old[j],ledgeStone().multiplyScalar(.81-j*.06),.85+.31*rnd());
+      }
+      if(x<cx-10){
+        const d=.5+rnd()*1.24;
+        stone(edge[0],edge[1],z-d*.44,d,d*1.25,d*(1.23+rnd()),rnd()<.13?'#687451':'#454852');
+        if(rnd()<.43)fern(edge[0],edge[1],z,1.1+rnd()*2.3);
+        const q=at(width*.53,z-.25);
+        stone(...q,.35,.39,.37,'#80756a');
+      }
+      row[s]=side;
+    }
+    row.p=p;
+    prev=row;
+  }
+  // Seal the faces below the final landing and first step.
+  quad(prev[-1][0],prev[1][0],prev[1][3],prev[-1][3],ledgeStone());
+  // Broken slate ridges rising beside and sometimes above the climb. Their
+  // tapered profiles terminate below any nearby tread on the outside edge.
+  const fins=[[711,64,9,18,53],[728,64,8,13,79],[747,104,23,14,70],
+    [756,44,12,28,109],[771,34,12,28,137],[803,62,10,18,158],
+    [807,95,13,19,201],[841,48,9,26,193],[837,96,12,11,209],
+    [737,17,21,12,62],[686,21,24,19,37],[790,15,26,11,79],[852,61,12,11,160]];
+  for(const [x,y,w,b,h] of fins){
+    const top=2.5+h*relief;
+    let lower;
+    for(let j=0;j<=4;j++){
+      const row=[];
+      for(let i=0;i<10;i++){
+        const a=i*tau/10, f=([1.07,1,.83,.61,.31][j])*(.77+rnd()*.27);
+        const px=x+cos(a)*w*f+j*w*.046,py=y+sin(a)*b*f;
+        const z=j===0?base(x,y)-.45:top*(j*.212+rnd()*.066);
+        row.push([px,py,z]);
+      }
+      for(let i=0;i<10;i++){
+        const k=(i+1)%10;
+        if(lower)quad(lower[i],lower[k],row[k],row[i],ledgeStone().multiplyScalar(.65+.045*j),.81+.27*rnd());
+        if(j===4)tri(row[i],row[k],[x+w*.21,y-b*.09,top],ledgeStone());
+      }
+      lower=row;
+    }
   }
   function spurAt(x,y){
-    if(x<foot||x>=cx)return;
-    const u=x<shelf?20*(x-foot)/(shelf-foot):20+6*(x-shelf)/(cx-shelf);
-    const i=min(25,Math.floor(u)), a=spur[i], b=spur[i+1];
-    const d=abs(y-cy)-mix(a.half,b.half,u-i);
-    if(d<-.72)return mix(a.z,b.z,u-i);
-    if(d<2+range((x-foot)/(shelf-foot))*9 && x>foot+1)return null;
-  }
-  const ledgeStone=()=>color('#686460',.91+.17*rnd());
-  let lastRow;
-  for(const {x,half,z} of spur){
-    const row=[];
-    const rise=range((x-foot)/(shelf-foot));
-    for(let i=0;i<=8;i++){
-      const y=cy+half*((i-4)/4+(i===0||i===4||i===8?0:.18*(rnd()-.5)));
-      const rough=(x===foot||x===cx||i===4)?0:(rnd()-.5)*.22;
-      row.push([x,y,z+rough]);
-      if(i&&lastRow)quad(lastRow[i-1],row[i-1],row[i],lastRow[i],ledgeStone(),.9+.21*rnd());
+    if(x<648||x>cx||y<0||y>141)return;
+    for(const {a,b,d,u,v,w,q,det} of ledges){
+      const dx=x-a[0],dy=y-a[1];
+      if(abs(dx)>18||abs(dy)>18)continue;
+      const i=(dx*q-dy*w)/det,j=(dy*u-dx*v)/det;
+      if(i>=-1e-6&&j>=-1e-6&&i+j<1.000001)return a[2]+(b[2]-a[2])*i+(d[2]-a[2])*j;
     }
-    for(const s of [-1,1]){
-      const p=row[s<0?0:8];
-      const flank=[p];
-      for(let i=1;i<=4;i++){
-        const y=p[1]+s*rise*(2*i+1.6*rnd());
-        flank.push([x,y,mix(z,base(x,y)-1,i/4)]);
-        if(lastRow){
-          const prev=lastRow[s<0?'south':'north'];
-          quad(prev[i-1],flank[i-1],flank[i],prev[i],ledgeStone().multiplyScalar(.84-i*.064),.72+.27*rnd());
-        }
-      }
-      row[s<0?'south':'north']=flank;
-      if(x<cx-2){
-        const d=1+rnd()*2;
-        stone(x,p[1],z-d*.64,d,d,d*1.22,rnd()<.36?'#657046':'#4a4e51');
-        if(rnd()<.5)fern(x,p[1]-s*1.4,z,1.2+rnd()*1.8);
-      }
-    }
-    lastRow=row;
+    if(c.distance(x,y,climb)<12&&x>climb[0][0]+2||fins.some(([a,b,w,h])=>sq((x-a)/w)+sq((y-b)/h)<1.15))return null;
   }
-  for(const side of [lastRow.south,lastRow.north]){
-    for(let i=1;i<side.length;i++)
-      tri([cx,cy,landing],side[i-1],side[i],ledgeStone());
-  }
-  tri([cx,cy,landing],lastRow.south.at(-1),lastRow.north.at(-1),ledgeStone());
 
   // Jagged spurs above and to the sides of the cave arch.
   for(let i=1;i<31;i++){
@@ -387,7 +420,10 @@ export function buildLandforms(c) {
 
   // Recessed chamber widens behind the natural portal. Render inward facets,
   // a light falloff, stone shelf at the back and an unobstructed central route.
-  const caveSpawn=[cx-28,cy,cx+29,cy];
+  const caveSpawn=[...climb[0].slice(0,2),...climb[4].slice(0,2)];
+  const caveView=[cx-12,cy,cx+25,cy,.12,0];
+  const gorgeSpawn=[...trail[67],...trail[59]];
+  const gorgeView=[1360,242,1360,277,-1.55,700*relief+352];
   const span=t=>halfPortal*(1+1.07*sq(sin(t*PI))+.11*sin(t*tau*2));
   const ceiling=t=>1+.43*sq(sin(t*PI));
   let previous;
@@ -435,7 +471,7 @@ export function buildLandforms(c) {
     const y=cy+(rnd()-.5)*1.55*halfPortal;
     stone(cx+caveLen-1.5-rnd()*2,y,landing,2.8,2.8,2+rnd()*5,rnd()<.35?'#785735':'#414145');
   }
-  mesh(rockData,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  mesh(rockData,pineLitter(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),hx,hy,bottom,H,R));
   mesh(rays,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.076,depthWrite:false,blending:THREE.AdditiveBlending}));
 
   const clearance=1.16/unit;
@@ -464,5 +500,5 @@ export function buildLandforms(c) {
     for(const m of rocks)if(contains(m,x,y))return mountain(m,x,y);
     return base(x,y);
   }
-  return {walk,surface,caveSpawn,hillSpawn,crack};
+  return {walk,surface,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView};
 }

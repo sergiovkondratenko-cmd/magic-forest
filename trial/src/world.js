@@ -6,7 +6,7 @@ import {buildHomes} from './homes.js'
 import {buildBridges} from './bridges.js'
 import {buildPlants} from './plants.js'
 
-export const defaults=()=>({unit:.16,relief:1,density:1,sizes:{}})
+export const defaults=()=>({unit:geo.metresPerUnit,relief:1,density:1,sizes:{}})
 export const groups={land:[35],homes:[1,2,4,5,6,7,15,22,23,25,26,27,32,33],bridges:[8,10,12,14,36],plants:[13,19,20,21,24,28]}
 export function makeWorld(scene,settings,render=true){
  const systems={}
@@ -28,7 +28,7 @@ export function makeWorld(scene,settings,render=true){
  }
  function rebuild(what='all'){
   Object.assign(ctx,settings,{base:geo.ground(settings.unit)})
-  const use=name=>what==='all'||name===what||what==='unit'&&['land','plants'].includes(name)||name==='plants'&&['land','homes','bridges'].includes(what)
+  const use=name=>what==='all'||name===what||what==='unit'&&['land','bridges','plants'].includes(name)||name==='plants'&&['land','homes','bridges'].includes(what)
   for(const name of Object.keys(systems))if(use(name))remove(name)
   function make(name,build){
    const group=new T.Group(),shadows=[],solids=new geo.Solids()
@@ -51,7 +51,6 @@ export function makeWorld(scene,settings,render=true){
   if(h!==undefined)return h
   h=systems.bridges.api.walk(x,y)
   if(Number.isFinite(h))return h
-  if(geo.within(x,y,'water')&&!geo.inside(x,y,geo.ford))return null
   return ctx.base(x,y)
  }
  function nearest(x,y){

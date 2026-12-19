@@ -34,11 +34,16 @@ export function sky(scene){
  #include <colorspace_fragment>
  }`})
  const sky=new T.Mesh(new T.SphereGeometry(3900,42,22),mat);sky.renderOrder=-9;scene.add(sky)
+ const deep=new T.Color(0x0e384c)
  return cam=>{
   sky.position.copy(cam.position)
   const wet=cam.position.y<0
   scene.fog.color.set(wet?0x296965:0xf9efd2)
-  if(wet){scene.fog.near=7;scene.fog.far=52;return}
+  if(wet){
+   const depth=Math.min(1,-cam.position.y/80)
+   scene.fog.color.lerp(deep,depth)
+   scene.fog.near=4;scene.fog.far=58-depth*18;return
+  }
   const f=Math.min(1,Math.max(0,(cam.position.y-25)/630))
   scene.fog.near=80+f*790+Math.max(0,cam.position.y-870)
   scene.fog.far=770+f*2950+Math.max(0,cam.position.y-870)

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import Delaunator from 'delaunator'
-import {W,H,shore,layers,rng,smooth,ford} from './geo.js'
+import {W,H,shore,layers,rng,smooth} from './geo.js'
 function canvas(w,h){
  const el=document.createElement('canvas');el.width=w;el.height=h;return el.getContext('2d')
 }
@@ -70,7 +70,7 @@ function shadowCanvas(){
  }
  return {tex,redraw}
 }
-function makeGround(c,map,ao){
+function makeGround(c,map,ao,time){
  const pts=[],rand=rng(112)
  for(let x=0;x<=W;x+=6)for(let y=0;y<=H;y+=6){
   pts.push([x,y]);if(Math.abs(shore(x,y))<14)
@@ -83,6 +83,9 @@ function makeGround(c,map,ao){
    for(let k=0;k<n;k++)pts.push([x+dx*k/n,y+dy*k/n])
   }
  }
+ // Long Lake has the steepest banks. Resolve its basin separately.
+ for(let x=375;x<887;x+=1.25)for(let y=1072;y<1153;y+=1.25)
+  if(shore(x,y)<1)pts.push([x,y])
  for(const f of layers.bed)pts.push(f.geometry.coordinates)
  // The atlas is clipped at its borders. Outside it, the last samples
  // taper to the colour of the mist, without adding new playable areas.
@@ -99,10 +102,20 @@ function makeGround(c,map,ao){
  const material=new T.MeshLambertMaterial({map,side:T.DoubleSide})
  material.onBeforeCompile=s=>{
   s.uniforms.ao={value:ao}
-  s.fragmentShader='uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  s.uniforms.ripples=time
+  s.vertexShader='varying float elevation;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nelevation=position.y;')
+  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    vec4 tint=texture2D(ao,vMapUv);
    diffuseColor.rgb=mix(diffuseColor.rgb,tint.rgb,tint.a*.78);
    vec2 p=vMapUv*vec2(1536.,1224.);
+   if(elevation<0.){
+    float t=ripples*.68;
+    vec2 q=.88*p+sin(p.yx*.39+vec2(t,-t));
+    float lens=abs(sin(q.x+.6*sin(q.y+t))+sin(q.y-t+.7*cos(q.x*.47-t)));
+    float glints=(1.-smoothstep(.0,.21,lens))*exp(elevation*.064);
+    vec3 water=mix(vec3(.84,1.,.91),vec3(.14,.45,.58),smoothstep(.0,72.,-elevation));
+    diffuseColor.rgb*=water+vec3(.2,.30,.32)*glints;
+   }
    float outside=length(p-clamp(p,vec2(0.),vec2(1536.,1224.)));
    float edgeFade=smoothstep(.0,115.,outside);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.28,.43,.17),smoothstep(.0,5.,outside));
@@ -116,8 +129,7 @@ function makeGround(c,map,ao){
  }
  const mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;c.group.add(mesh)
 }
-function makeWater(c){
- const time={value:0}
+function makeWater(c,time){
  const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time,fogColor:{value:c.fog.color},far:{value:c.fog.far}},
  vertexShader:`varying vec3 v;varying float depth;
  void main(){v=position;depth=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -138,7 +150,10 @@ function makeWater(c){
   col=mix(col,fogColor,smoothstep(.24*far,far,d));
   float distEdge=length(v.xz-clamp(v.xz,vec2(0.,-1224.),vec2(1536.,0.)));
   gl_FragColor=vec4(col,(1.-smoothstep(0.,160.,distEdge))*clamp(.49+.4*depth+.32*fres+glitter,.48,.98));
-  if(cameraPosition.y<0.)gl_FragColor=vec4(.06,.42,.39,.80);
+  if(cameraPosition.y<0.){
+   float through=pow(max(-eye.y,.0),3.);
+   gl_FragColor=vec4(mix(vec3(.035,.21,.23),vec3(.44,.85,.78),through)+glitter*.41+.013*r,.94-.28*through);
+  }
   #include <colorspace_fragment>
  }`})
  const pts=[],levels=[]
@@ -160,19 +175,50 @@ function makeWater(c){
 }
 export function buildGround(c){
  const map=new T.CanvasTexture(paintTerrain());map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
- const shadows=shadowCanvas()
- makeGround(c,map,shadows.tex)
- const update=makeWater(c)
+ const shadows=shadowCanvas(),time={value:0}
+ makeGround(c,map,shadows.tex,time)
+ const update=makeWater(c,time)
  const ground=c.group.children[0].geometry, pos=ground.attributes.position
- const fordPoints=[]
- for(let i=0;i<pos.count;i++)if(pos.getX(i)<40&&-pos.getZ(i)>548&&-pos.getZ(i)<656)fordPoints.push(i)
+
+ // The smooth analytic basin differs slightly from the triangles at steep
+ // banks. Cache plan indices only: new metric scales reuse the same cells.
+ const wet=[],cells=new Map(),ids=ground.index.array
+ for(let i=0;i<pos.count;i++)if(pos.getY(i)<0)wet.push(i)
+ const bin=v=>Math.floor(v/8)
+ for(let i=0;i<ids.length;i+=3){
+  const a=ids[i],b=ids[i+1],d=ids[i+2]
+  if(Math.min(pos.getY(a),pos.getY(b),pos.getY(d))>=0)continue
+  const x=pos.getX(a),u=pos.getX(b),v=pos.getX(d)
+  const y=-pos.getZ(a),w=-pos.getZ(b),s=-pos.getZ(d)
+  for(let j=bin(Math.min(x,u,v));j<=bin(Math.max(x,u,v));j++)
+   for(let k=bin(Math.min(y,w,s));k<=bin(Math.max(y,w,s));k++){
+    const key=j+1000*k
+    if(!cells.has(key))cells.set(key,[])
+    cells.get(key).push(i)
+   }
+ }
+ function bedAt(x,y){
+  const bucket=cells.get(bin(x)+1000*bin(y))
+  if(!bucket)return
+  for(const i of bucket){
+   const a=ids[i],b=ids[i+1],d=ids[i+2]
+   const px=pos.getX(a),py=-pos.getZ(a)
+   const bx=pos.getX(b)-px,by=-pos.getZ(b)-py,dx=pos.getX(d)-px,dy=-pos.getZ(d)-py
+   const area=bx*dy-dx*by
+   if(Math.abs(area)<1e-10)continue
+   const u=((x-px)*dy-(y-py)*dx)/area,v=((y-py)*bx-(x-px)*by)/area
+   if(u>=-1e-7&&v>=-1e-7&&u+v<=1.0000001)
+    return (1-u-v)*pos.getY(a)+u*pos.getY(b)+v*pos.getY(d)
+  }
+ }
  function updateBed(base){
   const water=c.group.children[1].geometry.attributes.uv
-  for(const i of fordPoints){
-   const z=base(Math.max(0,pos.getX(i)),-pos.getZ(i))
+  for(const i of wet){
+   const z=base(Math.max(0,Math.min(W,pos.getX(i))),Math.max(0,Math.min(H,-pos.getZ(i))))
    pos.setY(i,z);water.setX(i,smooth(-z/7))
   }
   pos.needsUpdate=water.needsUpdate=true;ground.computeVertexNormals()
+  ground.computeBoundingSphere()
  }
- return {redraw:shadows.redraw,update,updateBed,dispose:()=>shadows.tex.dispose()}
+ return {redraw:shadows.redraw,update,updateBed,bedAt,dispose:()=>shadows.tex.dispose()}
 }

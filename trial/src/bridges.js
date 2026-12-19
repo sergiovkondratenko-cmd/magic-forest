@@ -186,30 +186,76 @@ export function buildBridges(c) {
       }
     }
     if(id===8){
-      // A wide irregular pile of branches built against the two shores.
-      solid(p(.5,0),p(.5,1),14);
-      const crest=(v,u)=>Math.max(0,dirt(u,v))+(2.2+1.3*Math.sin(v*19)**2)*s;
-      for(let j=0;j<28;j++){
-        const a=j/28,b=(j+1)/28;
-        for(const u of [.04,.5]){
-          block(u,u+.46,a,b,-4,(v,t)=>crest(v,t)-Math.abs(.5-t)*4*s,pick(['#62462a','#745533','#654631']));
+      // Mud, stones and coarse willow packed down to the bottom of the
+      // channel. The crest bows towards the pond. Both ends key into land.
+      const {sin,cos,abs,max,min}=Math
+      const axis=t=>.5+.10*sin(3.14*t)+.033*sin(31*t)+.024*cos(67*t)
+      const breadth=t=>.41+.056*cos(t*47)+.043*sin(t*22)
+      const dry=t=>max(0,dirt(axis(t),t))
+      const top=t=>dry(t)+(.70+.24*sin(t*29)+.13*cos(t*39)+.09*cos(t*58))*2.9*s
+      const flank=(d,t)=>top(t)-abs(d)*s*(d>0?3.2:2.8)
+      const pos=(d,t,z=0)=>p(axis(t)+breadth(t)*d,t,flank(d,t)+z)
+      const mud=['#4c3729','#634731','#684e38','#594531','#503b30','#785437']
+      const bark=['#614430','#775235','#906238','#694127','#543e32','#74553b','#9f7447']
+      let previous
+      // The narrow continuous core blocks movement through the inside
+      // corners between successive oriented collision rectangles.
+      solid(p(.5,-.002),p(.5,1.002),4.7)
+      const steps=52
+      for(let i=0;i<=steps;i++){
+        const t=i/steps, cross=[]
+        const bed=dirt(axis(t),t)
+        for(let j=-4;j<=4;j++){
+          const side=j<0?-1:1
+          const d=j/4, foot=abs(j)===4
+          const u=axis(t)+breadth(t)*(foot?side*1.9:d)
+          const h=foot?min(bed,dirt(u,t),-1)-2:flank(d,t)+(.44*random()-.23)*s
+          cross.push(p(u,t,h))
+        }
+        if(i>0){
+          const last=(i-1)/steps
+          solid(p(axis(last),last),p(axis(t),t),9.6*breadth(t)*2)
+          for(let j=1;j<cross.length;j++)
+            face(previous[j-1],previous[j],cross[j],cross[j-1],pick(mud))
+        }
+        if(i===0||i===steps){
+          for(let j=2;j<cross.length;j++)face(cross[0],cross[j-1],cross[j],null,pick(mud))
+        }
+        previous=cross
+      }
+      // The cut ends of the longer limbs are criss-crossed by smaller
+      // twigs. Their pitch follows the wet bank and their tips fork out.
+      for(let i=0;i<690;i++){
+        const t=.05+random()*.90, d=random()*1.68-.84
+        const log=i%9===0, transverse=i%4===0
+        const turn=(random()-.5)*.85, len=log?(.05+.10*random()):(.014+.047*random())
+        const a=pos(d,t,(.55*random()-.22)*s)
+        const v=min(.994,t+(random()<.5?-1:1)*len)
+        const u=transverse?-d+turn:THREE.MathUtils.clamp(d+turn,-1,1)
+        const b=pos(u,v,(random()-.31)*s)
+        const r=(log?.31+random()*.20:.083+random()*.16)*s
+        const color=pick(bark)
+        const joint=a.clone().lerp(b,.58).add(new THREE.Vector3(random()-.5,s*(.18+random()*.91),0))
+        limb(a,joint,r,color,.77*r,5,'#ba925d')
+        limb(joint,b,.8*r,color,.42*r,4)
+        if(i%3===0){
+          const tip=joint.clone().lerp(b,.7).add(new THREE.Vector3(random()*5-2.5,(random()*2.7-.6)*s,random()*3-1.5))
+          limb(joint,tip,.52*r,color,.032*s,3)
         }
       }
-      for(let i=0;i<500;i++){
-        const l=random()*.94,r=Math.min(1,l+.052+random()*.158);
-        const u=.06+random()*.88,v=THREE.MathUtils.clamp(u+random()*.66-.33,.02,.98);
-        const h=random()*1.8*s;
-        const a=p(u,l,crest(l,u)-Math.abs(u-.5)*4*s+h);
-        const b=p(v,r,crest(r,v)-Math.abs(v-.5)*4*s+h);
-        const rad=(.28+random()*.56)*s;
-        limb(a,b,rad,pick(wood),rad*.74,5,'#ceab75');
-        if(i%5===0)limb(a.clone().lerp(b,.56),b.clone().add(new THREE.Vector3(random()*5-2,2.1*s,2)),rad*.54,'#735237',.09,4);
+      // Scattered upright ends project through the wattle at uneven angles.
+      for(let i=0;i<95;i++){
+        const t=.08+.84*random(),d=random()*1.66-.83
+        const a=pos(d,t,-.7*s),b=pos(d+(random()-.5)*.38,t+(random()-.5)*.033,(.61+random()*2.1)*s)
+        const r=(.073+.16*random())*s
+        limb(a,b,r,pick(bark),.7*r,5,'#c29660')
       }
     }
     if(id===14){
       // Whole unsawn logs and paired rope turns, like illustration 13.
       const base=Math.max(0,dirt(.5,.5),...ring.map(([x,y])=>c.base(x,y)));
-      const count=5,rad=1.69,level=base+rad*s;
+      // Buoyancy holds each log partly below the waterline.
+      const count=5,rad=1.65,level=base+.33*rad*s;
       for(let i=0;i<count;i++){
         const v=(i+.5)/count;
         const a=p(random()*.024,v,level),b=p(.98+random()*.02,v,level);

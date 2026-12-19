@@ -6,7 +6,8 @@ for(const f of model.features){
  ;(layers[layer]??=[]).push(f)
  if(layer==='site'){sites[link]=f.geometry.coordinates; names[link]=name}
 }
-const profile=hillCrack(layers)
+export const metresPerUnit=.24
+const profile=hillCrack(layers,metresPerUnit)
 layers.fissure[0].geometry.coordinates=profile.map(({x,y,z})=>[x,y,z]).reverse()
 layers.fissure[0].properties.sections=profile
 const [hx,hy]=sites[20],radius=layers.hill[0].properties.radius
@@ -47,10 +48,35 @@ export function shore(x,y){
  }
  return d
 }
-export function ground(unit){
+const reedBank=layers.reeds[0].geometry.coordinates[0]
+const villageLane=layers.road.at(-1).geometry.coordinates
+const limits=Object.fromEntries(layers.water.map(f=>[f.properties.link,f.properties.max_depth_m]))
+export function ground(unit=metresPerUnit){
  return (x,y,d=shore(x,y))=>{
   if(d<0){
-   let depth=-Math.min(7,-d*.45)
+   // Preserve shallow margins and an irregular littoral shelf. Heights
+   // are metric, so moving the territory slider does not change depths.
+   const long=y>1070&&x<910
+   const max=long?limits[3]:limits[17]
+   let depth
+   if(long)depth=-max*smooth(-d/16)/unit
+   else{
+    // The launch of the lodge tunnel and the stream require distinct
+    // grades. The pond has no shallowing seam at the mouth of the stream.
+    const stream=smooth((x-525)/80)*(1-smooth((x-1160)/94))*smooth((902-y)/52)
+    const normal=max*smooth(-d/62),channel=max*smooth(-d/16)
+    depth=-(normal+(channel-normal)*stream)/unit
+    if(x>1260&&x<1370&&y>950){
+     const [a,b]=sites[7]
+     const w=1-smooth((Math.hypot(x-a,y-b)-25)/18)
+     depth+=w*(Math.min(depth,d*.45)-depth)
+    }
+    if(x>80&&x<345&&y>625&&y<790){
+     const w=inside(x,y,reedBank)?1:1-smooth(distance(x,y,reedBank)/16)
+     const shelf=Math.min(-d*.45,2.9+.45*Math.sin(x*.16)+.48*Math.cos(y*.19))
+     depth+=w*(-shelf-depth)
+    }
+   }
    if(x<40&&y>548&&y<656){
     const blend=inside(x,y,ford)?1:1-smooth(distance(x,y,ford)/10)
     if(blend){
@@ -67,16 +93,20 @@ export function ground(unit){
   for(const r of rocks)fade*=inside(x,y,r)?0:smooth((distance(x,y,r)-5)/40)
   const roll=Math.sin(x*.024+y*.012)*Math.cos(y*.036)*1.9+Math.sin(y*.051-x*.033)*.6+Math.cos(x*.067+y*.013)*.36
   let z=2.5*smooth(d/12)+roll*fade*smooth((d-15)/32)
-  if(y>848&&x>190&&x<1110){
-   // Page 14. A low shelf for the cottages, two sloping banks, and
+  if(y>813&&x>180&&x<1120){
+   // Page 14. An elevated shelf for the cottages, two sloping banks, and
    // a soft ridge in the forest beyond. Feather the joins at water level.
    const edge=inside(x,y,village)?0:distance(x,y,village)
-   const terrace=24*(1-smooth(edge/52))
+   const along=smooth((1004.88-x)/106)
+   const shoulder=1-smooth((distance(x,y,villageLane)-9)/42)
+   const rise=layers.village[0].properties.rise
+   const terrace=rise*((1-shoulder)*(1-smooth(edge/83))+shoulder*along)
    const hill=(a,b,w,h)=>Math.max(0,1-((x-a)/w)**2-((y-b)/h)**2)**2
    const rim=40*hill(343,1180,158,161)+33*hill(675,1250,270,131)+49*hill(963,1160,147,156)
-   z+=terrace*smooth((d-3)/27)+rim*smooth(d/56)
+   z+=terrace*smooth((d-2)/30)+rim*smooth(d/56)
   }
-  return z
+  // Keep the dry forest above the water plane even in low swales.
+  return Math.max(z,.14*smooth(d/12))
  }
 }
 // Spatial hash in plan coordinates. Rectangles rotate about the vertical axis.
