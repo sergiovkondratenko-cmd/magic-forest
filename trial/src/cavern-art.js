@@ -91,6 +91,9 @@ export function cavernArt(group,random){
     pole(up(p,-.78),up(p,.78),.53,.44,flame,fire)
     pole(up(p,-1),up(p,-.75),.38,.66,metal,iron)
     pole(up(p,.70),up(p,1.18),.74,.2,brass,iron)
+    pole(up(p,-.781),up(p,-.694),.594,.594,brass,iron,8)
+    pole(up(p,.594),up(p,.711),.543,.568,metal,iron,8)
+    rod(up(p,1.14),up(p,1.55),.086)
     for(let j=0;j<3;j++){
       const q=plus(p,.48*cos(a+j*tau/3),.48*sin(a+j*tau/3))
       rod(up(q,-.83),up(q,.84),.046)
@@ -175,8 +178,17 @@ export function cavernArt(group,random){
       log(at(j),at(j+1),.34,'#643c32')
     }
     bulb(f(0,d-.28,4.82),.75,.75,.75,'#ffcd71',fire)
-    for(const z of [1.25,3.57])box(f,0,d-.21,z,4.31,.19,.33,metal,iron)
-    bulb(f(1.32,d-.31,2.53),.23,.23,.23,brass,iron)
+    for(const z of [1.25,3.57]){
+      box(f,0,d-.21,z,4.31,.19,.33,metal,iron)
+      for(const x of [-1.88,-.97,.97,1.88])pole(f(x,d-.29,z),f(x,d-.386,z),.105,.076,brass,iron)
+    }
+    // Thin brass leading crosses the lit porthole. The latch has a
+    // separate escutcheon and cast handle, recessed behind the pull.
+    for(const side of [-1,1])rod(f(.45*side,d-.914,4.37),f(-.45*side,d-.914,5.27),.046,metal)
+    box(f,1.32,d-.232,2.41,.486,.144,.876,metal,iron)
+    pole(f(1.32,d-.305,2.53),f(1.32,d-.547,2.53),.16,.114,brass,iron)
+    bulb(f(1.32,d-.58,2.53),.23,.16,.23,brass,iron)
+    box(f,1.32,d-.317,2.187,.082,.036,.159,coal,iron)
     box(f,0,d-.8,.22,5.65,1.62,.44,'#908077',stone)
     light(f(0,d-1.64,4.85),.92,false,2.62)
     if(i%2===0)lantern(f(inset?4.65:4.29,d-1.12,7.37),a)
@@ -299,6 +311,10 @@ export function cavernArt(group,random){
     log(f(-7,0,12),f(7,0,12),.72)
     pole(f(-5.7,0,8.92),f(5.7,0,8.92),.67,.67,'#af7540',timber,10)
     for(let j=-4;j<=4;j++)rod(f(.37*j,0,8.92),f(.37*j+.24,0,8.92),.97,brass)
+    for(let i=0;i<24;i++){
+      const rim=j=>f(6.96,2.69*cos(j*tau/24),8.92+2.69*sin(j*tau/24))
+      rod(rim(i),rim(i+1),.168,metal)
+    }
     for(let j=0;j<5;j++){
       const u=cos(j*PI/5)*2.68,v=sin(j*PI/5)*2.68
       rod(f(6.96,u,8.92+v),f(6.96,-u,8.92-v),.14,brass)
@@ -389,6 +405,8 @@ export function cavernArt(group,random){
           vec3 light=vec3(.11,.125,.194)+vec3(.88,.76,.63)*lamp*(.37+.68*abs(dot(n,v)));
           light+=(vec3(1.15,.57,.225)*spill.x*firelight + vec3(.216,.534,.817)*spill.y)*(.55+.56*bounce);
           vec3 col=base*light;
+          float close=1.-smoothstep(.045,.41,length(fwidth(p)));
+          float fresnel=pow(max(0.,1.-abs(dot(n,v))),3.);
           if(surface<.5){
             vec3 wt=n*n;wt*=wt;wt/=dot(wt,vec3(1.));
             vec3 slate=texture2D(wall,pos.xz/19.).rgb*wt.y
@@ -400,20 +418,34 @@ export function cavernArt(group,random){
             float grit=noise(p*4.4);
             float speckle=hash(floor(p*15.));
             float veins=smoothstep(.85,1.,band)*(.82-grit)*.29;
-            col*=.53+.51*coarse+.32*grit+.09*speckle+veins;
-            col+=vec3(.034,.031,.055)*smoothstep(.943,.999,speckle);
+            float seams=smoothstep(.427,.491,abs(fract(pos.y*.78+.12*coarse+.08*grit+band*.06)-.5));
+            float damp=smoothstep(.53,.81,coarse+.21*grit-.128*abs(n.y));
+            col*=.53+.51*coarse+.32*grit+close*(.09*speckle+veins-.25*seams)-.171*damp;
+            col+=vec3(.034,.031,.055)*smoothstep(.943,.999,speckle)*close;
+            col+=light*damp*fresnel*(.044+.059*grit);
           }else if(surface<1.5){
-            float grain=noise(vec2(pos.y*1.42,(pos.x+pos.z)*6.38));
-            col*=.82+.44*grain+.09*sin((pos.x-pos.z)*22.+grain*5.);
+            vec2 grainUV=abs(n.y)>.71?pos.xz:vec2(pos.x+pos.z,pos.y);
+            float knot=noise(grainUV*vec2(1.3,.436));
+            float grain=noise(vec2(grainUV.x*7.26+knot*2.42,grainUV.y*.71));
+            float split=noise(grainUV*vec2(42.,1.54)+grain*3.34);
+            col*=.86+.241*knot+close*(.41*(grain-.5)+.38*(split-.5));
+            col+=vec3(.052,.031,.017)*fresnel;
           }else if(surface<2.5){
-            col*=1.12;
+            col*=1.12+.23*close*(noise(p*17.)-.5);
           }else if(surface<3.5){
-            col+=vec3(.45,.32,.20)*pow(abs(dot(n,normalize(v+vec3(.1,.58,.2)))),28.);
+            float patina=noise(p*3.16);
+            float scratch=close*(noise(p*vec2(3.6,63.))-.5);
+            col*=.77+.42*patina+.292*scratch;
+            col+=vec3(.45,.32,.20)*pow(abs(dot(n,normalize(v+vec3(.1,.58,.2)))),22.+19.*patina);
+            col+=vec3(.064,.071,.089)*fresnel;
           }else if(surface<4.5){
             col=base*vec3(1.8,1.38,1.21)*firelight;
           }else if(surface<5.5){
-            col=base*(.32+.57*bounce+.07*sin(clock+pos.y));
-            col+=vec3(.31,.566,.664)*pow(abs(dot(n,normalize(v+vec3(.3,.53,.16)))),22.);
+            float inclusion=noise(p*vec2(4.,1.63));
+            float facet=sin(17.28*pos.y+pos.x*3.81-pos.z*5.25+inclusion*4.18);
+            float flash=pow(abs(dot(n,normalize(v+vec3(.3,.53,.16)))),22.);
+            col=base*(.24+.57*bounce+.19*inclusion+.07*sin(clock+pos.y));
+            col+=vec3(.31,.566,.664)*(flash+.5*fresnel+.14*smoothstep(.849,.994,facet)*close);
           }else if(surface>6.5){
             float flicker=noise(vec2(pos.x+pos.z,pos.y-clock*1.83)*3.);
             col=base*(.97+1.37*flicker);

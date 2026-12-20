@@ -514,6 +514,29 @@ export function buildHermitage(c,{hx,hy,bottom,Ri,Hi,hole}){
    tube(green,vine,4,0x718334)
   }
  }
+ // A few runners rooted in the gaps of the damp south eave. Each pair
+ // of leaves folds around a raised midrib. Keep the doorway clear.
+ const ivy=c.rng(823151)
+ for(const sign of [-1,1])for(let i=0;i<16;i++){
+  const x=X+sign*(4.44+ivy()*7.06),y=front-1.96-.08*ivy()
+  const top=16.66-.56*abs(x-X),length=1.13+ivy()*4.38
+  let last
+  for(let j=0;j<=16;j++){
+   const t=j/16,u=x+.13*sin(i+7*t),v=y+.12*cos(t*6),z=top-length*t
+   const edge=[-.026,.026].map(dx=>tendrils.point(u+dx,v,z,0x50602c))
+   if(last)tendrils.quad(...last,edge[1],edge[0])
+   last=edge
+   if(j%2)continue
+   for(const s of [-1,1]){
+    const r=(.39+ivy()*.34)*(1-.57*t)
+    const tone=j%4?0x698143:0x51682e
+    const pt=(dx,dy,dz,k)=>tendrils.point(u+s*dx*r,v-dy*r,z+dz*r,tone,k)
+    const stalk=pt(0,0,0,.52),mid=pt(.39,.23,-.33,1.15),tip=pt(.75,.24,-.79,.96)
+    tendrils.quad(stalk,pt(.56,.13,.022,.92),tip,mid)
+    tendrils.quad(stalk,mid,tip,pt(.031,.11,-.55,.79))
+   }
+  }
+ }
  const grove=shadeGrove(c,rootGroup,{hx,hy,floor,Ri,Hi,hole,shade})
  cube.dispose();egg.dispose();stone.dispose()
  const grain=textured(tile,'timber')

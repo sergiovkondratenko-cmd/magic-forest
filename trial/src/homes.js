@@ -1,4 +1,9 @@
+import {mallard} from './plumage.js'
+import {duckLining} from './nests.js'
 import {trunk,sill} from './squirrel-tree.js'
+import {buildSquirrels} from './squirrels.js'
+import {oakBark,oakLeaves} from './old-oak.js'
+import {facadeDetails,glassFinish} from './facades.js'
 import {houseProfile} from './house-profile.js'
 import {buildVillage,houseFinish} from './village05.js'
 import {buildBurrows} from './burrows.js'
@@ -32,6 +37,7 @@ export function buildHomes(c) {
     const light=c.group.parent?.userData.outdoor?.light.value??1
     for(const {material,glow} of litPanes){
       material.color.setRGB(1,.89+.11*light,.65+.35*light)
+      material.userData.day.value=light
       glow.visible=light<.95
       glow.material.uniforms.warmth.value=1-light
     }
@@ -59,7 +65,6 @@ export function buildHomes(c) {
   const oak = ['#a66236','#bb743b','#91542b','#a95c2d','#b56e33']
   const bark = ['#683f29','#73432b','#86492e','#925730','#784529']
   const stone = ['#837974','#9b9689','#b3a593','#a79a86','#776f69']
-  const leaves = ['#8eaf42','#91b539','#5d9034','#6b9d3b','#78a031','#46813b']
   const dark = '#492d24', edge = '#633922', brass = '#e4a641'
   const aim = (id,x,y,tx,ty,height) => {
     views[id] = [x,y,tx,ty,atan2(height - c.base(x,y) - 1.1/c.unit,hypot(x-tx,y-ty))]
@@ -96,6 +101,7 @@ export function buildHomes(c) {
     add(shape,color,mid.x,mid.y,mid.z,r,length,r,
       new THREE.Quaternion().setFromUnitVectors(up,dir.normalize()))
   }
+  const facade=facadeDetails(c,add)
   function door(x,y,z,w,h,timber='#9e5225') {
     const r=w*.5, spring=y+h-r
     box(dark,x,y+(h-r)/2,z,w*1.12,h-r,.35)
@@ -104,7 +110,7 @@ export function buildHomes(c) {
     for(let i=0;i<n;i++){
       const u=(2*i+1)/n-1
       const plank=h-r+r*Math.sqrt(1-u*u)
-      box(i%2?timber:picks(oak),x+r*u,y+plank/2,z+.18,w/n*.94,plank,.18)
+      facade.slat(i%2?timber:picks(oak),x+r*u,y+plank/2,z+.18,w/n*.94,plank,.18)
     }
     for (const side of [-1,1]) {
       stick(edge,[x+side*r,y,z+.26],[x+side*r,spring,z+.26],w*.062)
@@ -113,20 +119,17 @@ export function buildHomes(c) {
       const p=t=>[x+r*cos(t),spring+r*sin(t),z+.26]
       stick(j%2?edge:'#774221',p(j*PI/10),p((j+1)*PI/10),w*.065)
     }
-    for(const k of [.18,.62]) {
-      box('#503326',x-r*.55,y+h*k,z+.32,w*.38,w*.07,.10)
-      ball(brass,x-r*.3,y+h*k,z+.39,w*.026,w*.026,w*.026)
-    }
+    facade.hardware(x,y,z,w,h)
     ball(brass,x+.28*w,y+h*.43,z+.36,w*.067,w*.067,w*.067)
     box('#95745a',x,y,z+.58,w*1.27,.34,1.55)
   }
-  function window(x,h,z,w) {
+  function window(x,h,z,w,i) {
     box(dark,x,h,z,w*1.3,w*1.4,.36)
     add(board,'#ffda89',x,h,z+.21,w,w*1.1,.1)
     box(edge,x,h,z+.34,.32,w*1.18,.2)
     box(edge,x,h,z+.34,w*1.12,.32,.2)
     box('#ad6131',x,h-w*.7,z+.28,w*1.52,.44,.78)
-    for(const a of [-1,1]) box('#416155',x+a*w*.85,h,z+.1,w*.38,w*1.2,.24)
+    facade.shutters(x,h,z,w,i)
   }
 
   // The fronts face the village commons. The Fox and Wolf houses are
@@ -169,7 +172,21 @@ export function buildHomes(c) {
         }
       }
     }
+    // A fieldstone plinth, broken at the threshold. The upper braces
+    // sit proud of the limewash and tuck beneath the projecting eaves.
     for(const sign of [-1,1]) {
+      for(let j=0;j<10;j++){
+        const t=(j-4.5)*.2
+        if(sign<0||Math.abs(t*half)>3.7)
+          facade.block(stone[(j+i)%5],half*t,.36,sign*z,half*.2-.054,1.97,1.69)
+        facade.block(stone[(10-j+i)%5],sign*half,.36,t*z,1.65,1.87,z*.2-.066)
+      }
+      if(!wolf&&!fox)for(const side of [-1,1]){
+        const x=side*(half-.17)
+        facade.slat('#754127',x,h-3.31,sign*(z-2.14),.79,.71,6.11,[sign*.765,0,0])
+        facade.slat('#704126',side*half*.337,h*.48,z*sign,.61,h*.96,.67)
+        facade.slat('#7d5133',half*side,h*.48,z*sign*.39,.65,h*.96,.58)
+      }
       for(const side of [-1,1])box(edge,side*half,h/2,sign*z,1.38,h,1.38)
       box(edge,0,h-1,sign*z,2*half+1.8,1.5,1.4)
       box('#55331d',sign*half,h-2,0,1.32,1.25,2*z)
@@ -187,14 +204,9 @@ export function buildHomes(c) {
     door(0,.24,face,5.7,9.7,wolf?'#703825':'#984d28')
     for (const side of [-1,1]) {
       const u=half*side*.62
-      window(u,h*.52,face,3.68)
+      window(u,h*.52,face,3.68,i)
       if(fox||i%2===0){
-        box('#73402c',u,h*.52-2.8,face+.84,5.2,1.22,1.7)
-        for(let k=-2;k<=2;k++){
-          const t=h*.52-1.95+rand()*.44
-          fronds(picks(leaves),u+k,t,face+1.22,.86,.73,.73)
-          fronds(picks(['#ffe982','#f57839','#f1b33f']),u+k,t+.48,face+1.38,.48,.42,.46)
-        }
+        facade.windowBox(u,h*.52-2.8,face)
       }
       box('#5a331e',u,h*.47,-z-.28,4.85,5.4,.68)
       add(board,'#ffdc84',u,h*.47,-z-.72,3.8,4.25,.18)
@@ -206,6 +218,13 @@ export function buildHomes(c) {
     // A carved sunburst above the round attic light.
     for(const sign of [-1,1]){
       const face=sign*(z+.13)
+      const n=Math.ceil(2*half/1.14)
+      for(let k=0;k<n;k++){
+        const x=half*((2*k+1)/n-1)
+        const height=rise*(1-(Math.abs(x)+half/n)/run)
+        facade.slat(wolf?'#886044':['#ad723f','#995e36','#ac6e3f','#9d633a'][(k+i)%4],
+         x,h+height*.5,z*sign,2*half/n-.046,height,.177)
+      }
       for(const side of [-1,1]){
         stick(edge,[side*(half-1),h,face],[side*2.09,h+rise-2.1,face],.37)
         stick(edge,[side*4.3,h,face],[side*4.3,h+rise*.67,face],.29)
@@ -225,10 +244,7 @@ export function buildHomes(c) {
     for(const side of [-1,1]) {
       const tilt=[0,0,-side*angle]
       box(edge,side*run*.5,h+rise*.5,0,length+1,thickness,depth,tilt)
-      for(let j=0;j<6;j++){
-        const u=(j+.5)/6
-        box(picks(tiles),side*run*u,h+rise*(1-u)+1.14,0,length/6+1.1,1,depth,tilt)
-      }
+      facade.covering(side,run,rise,h,depth,tiles)
       for(const sign of [-1,1]){
         box('#713824',side*run*.5,h+rise*.5+.45,sign*depth/2,length+3,1.8,1.2,tilt)
         box('#e2b16f',side*run*.5,h+rise*.5+.49,sign*(depth/2+.63),length+2,.35,.13,tilt)
@@ -238,9 +254,7 @@ export function buildHomes(c) {
     box('#855848',-run*.5,h+rise*.86,-z*.43,3.9,rise,4.1)
     box('#63392c',-run*.5,h+rise*1.36,-z*.43,4.7,1.25,5)
     box('#3f281e',-run*.5,h+rise*1.36+.66,-z*.43,3.5,.2,3.5)
-    for(let j=0;j<4;j++){
-      box(j%2?'#a46c57':'#a56040',-run*.5+.82*(1-2*(j%2)),h+rise*1.36-1.2-j*1.29,-z*.43+2.03,1.8,1.11,.19)
-    }
+    facade.flue(-run*.5,h+rise*1.36,-z*.43,rise)
     if(id!==4){
       const vx=wolf?x+29*scale:x-21*scale
       aim(id,vx,Math.max(3,y-47*scale),x,y,(wolf?14:11)*scale+floor)
@@ -309,31 +323,10 @@ export function buildHomes(c) {
       stick(picks(straw),[r*cos(t),e,r*sin(t)],end,.085+rand()*.058,taper)
       if(j%3===0)stick('#baac69',end,[end[0]+rand()-.5,end[1]+rand()*.72,end[2]+rand()-.5],.046)
     }
-    for(const side of [-1,1])ball('#e3dfc0',side*1.3,1.3,1.4,.48,.61,.46)
-    hinge(0,1.34,0,(bone,t)=>{
-      bone.position.y=.038*sin(t*2.16)
-      bone.rotation.z=.031*sin(t*1.44)
-      bone.scale.y=1+.024*sin(t*2.16)
-    })
-    ball('#865333',0,1.98,0,2.1,1.24,1.13)
-    bunch('#684326',1.8,2.34,0,1.18,.5,.8,[0,0,.33])
-    for(const side of [-1,1]){
-      ball('#b27f4d',.32,2.11,side*.81,1.6,.83,.46,[0,0,.15])
-      ball('#384e49',1.15,2.11,side*1.15,.67,.22,.12,[0,0,.16])
-    }
-    hinge(-1.27,2.65,0,(bone,t)=>{
-      bone.position.y=.038*sin(t*2.16)
-      bone.rotation.y=.43*sin(t*.85)+.265*sin(t*1.54)
-      bone.rotation.z=.067*sin(t*1.43)+.32*Math.pow(.5+.5*sin(t*.86),12)
-    })
-    ball('#ba8543',-1.27,3,0,.75,1.23,.74)
-    ball('#946035',-1.5,3.73,0,.91,.93,.86)
-    ball('#f9ac39',-2.41,3.54,.27,.7,.2,.45,[0,.4,0])
-    for(const side of [-1,1]){
-      ball('#ebc984',-1.65,3.96,side*.74,.6,.2,.1)
-      ball('#231916',-1.82,3.91,side*.8,.144,.154,.125)
-      ball('#ffffff',-1.86,3.96,side*.92,.049,.044,.03)
-    }
+    duckLining(c.group,frame,c.rng(15121))
+    const duck=mallard(c.group,frame,c.rng(15013))
+    duck(0)
+    hinge(0,1.34,0,(_,t)=>duck(t))
     moving=null
     c.block(x,y,2.6*s);c.shadow(x,y,5*s)
     views[15]=[x+1.55*s,y+9.8*s,x,y,-.285,h+5.12*s]
@@ -351,7 +344,7 @@ export function buildHomes(c) {
     const tone=['#714225','#916036','#88552f','#754426','#805029','#a56b39']
     // Continuous fluting from the root flare to the crown. Twist each
     // successive ring to carry the grain around the bends of the trunk.
-    const ribs=52, positions=[],colors=[]
+    const ribs=52, positions=[],colors=[],uv=[]
     const grain=Array.from({length:ribs},()=>[.96+seed()*.082,choose(tone)])
     const rings=trunk.map(([z,r,dx,dz],i)=>grain.map(([factor],j)=>{
       const a=tau*j/ribs+.043*sin(i*1.33)+.018*cos(j+i*.42)
@@ -362,33 +355,47 @@ export function buildHomes(c) {
       const k=(j+1)%ribs,a=rings[i-1],b=rings[i]
       const tint=new THREE.Color(grain[j][1]).multiplyScalar(.9+.18*seed())
       positions.push(...a[j],...b[j],...a[k],...a[k],...b[j],...b[k])
+      // Carry the grain across the wrap seam. The trunk is about
+      // 45 atlas units around at the landing.
+      const lo=j*6/ribs,hi=(j+1)*6/ribs
+      const v0=a[j][1]/11,v1=b[j][1]/11
+      uv.push(lo,v0,lo,v1,hi,v0,hi,v0,lo,v1,hi,v1)
+      tint.lerp(new THREE.Color(0xc4b297),.63).multiplyScalar(.8+.24*sin(j*2.34))
       for(let n=0;n<6;n++)colors.push(...tint)
     }
     const wood=new THREE.BufferGeometry()
     wood.setAttribute('position',new THREE.Float32BufferAttribute(positions,3))
     wood.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
+    wood.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
     wood.computeVertexNormals()
-    const bole=new THREE.Mesh(wood,new THREE.MeshLambertMaterial({vertexColors:true}))
+    const bole=new THREE.Mesh(wood,oakBark())
+    const bough=taper.clone()
+    bough.userData.oakBark=bole.material
+    // Share the trunk's relief and colour with the original solid limbs.
+    const tint=new Float32Array(bough.attributes.position.count*3)
+    for(let i=0;i<tint.length;i+=3)tint.set([2.42,4.76,7.32],i)
+    bough.setAttribute('color',new THREE.BufferAttribute(tint,3))
     bole.name='Огромное дерево / ствол'
     bole.applyMatrix4(frame)
     c.group.add(bole)
     for(let j=0;j<11;j++){
       const a=tau*j/11
-      stick(choose(tone),radial(a,7.5,8),radial(a-.08,11,2),1.86,taper)
-      stick(choose(tone),radial(a-.08,11,2),radial(a+.13,15+4*seed(),-1.7),1.32,taper)
+      stick(choose(tone),radial(a,7.5,8),radial(a-.08,11,2),1.86,bough)
+      stick(choose(tone),radial(a-.08,11,2),radial(a+.13,15+4*seed(),-1.7),1.32,bough)
     }
-    const shade=['#35623a','#3c7339','#457934','#538237']
-    const sunny=['#6a9436','#86ae42','#739c3e','#99b74d']
+    const twist=oakLeaves(crown,leavesCluster,facade.materials,c.rng(23082))
+    const shade=['#a8bdad','#aeca9e','#c4cfaa','#b7d485']
+    const sunny=['#d7e697','#e7f7ae','#d2efae','#fff6c2']
     function spray([a,b,d],r){
-      canopy(choose(shade),a,b,d,r,.79*r,.96*r)
+      canopy(choose(shade),a,b,d,r,.79*r,.96*r,twist())
       for(let j=0;j<6;j++){
         const ang=tau*(j+seed()*.51)/6
         const u=a+r*.69*cos(ang),v=d+r*.69*sin(ang),t=b+r*(seed()*.47-.14)
-        canopy(choose(j%3?shade:sunny),u,t,v,r*.58,r*.56,r*.59)
+        canopy(choose(j%3?shade:sunny),u,t,v,r*.58,r*.56,r*.59,twist())
         for(let k=0;k<3;k++){
           const q=ang+(k-1)*.85
           fronds(choose(k===1?sunny:shade),u+.44*r*cos(q),t+(seed()-.3)*r*.63,
-            v+.44*r*sin(q),r*.31,r*.28,r*.31)
+            v+.44*r*sin(q),r*.31,r*.28,r*.31,twist())
         }
       }
     }
@@ -403,18 +410,18 @@ export function buildHomes(c) {
       const k=trunk.findIndex(p=>p[0]>level)
       const p=trunk[k-1],q=trunk[k],f=(level-p[0])/(q[0]-p[0])
       const start=[p[2]+f*(q[2]-p[2]),level,p[3]+f*(q[3]-p[3])]
-      stick(choose(tone),start,bend,3.74,taper)
-      stick(choose(tone),bend,elbow,2.56,taper)
-      stick(choose(tone),elbow,tip,1.72,taper)
+      stick(choose(tone),start,bend,3.74,bough)
+      stick(choose(tone),bend,elbow,2.56,bough)
+      stick(choose(tone),elbow,tip,1.72,bough)
       const fork=radial(a-.38,r*1.12,level+39+seed()*12)
-      stick(choose(tone),elbow,fork,1.35,taper)
+      stick(choose(tone),elbow,fork,1.35,bough)
       spray(tip,19+seed()*6)
       spray(fork,10+seed()*6)
       if(j%2===0) spray([bend[0],bend[1]+12,bend[2]],17+seed()*5)
     }
     for(let j=0;j<5;j++)spray(radial(j*tau/5,22,244+13*seed()),22)
-    canopy('#7ea538',0,height-29,0,32,29,32)
-    for(let j=0;j<8;j++)canopy(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15)
+    canopy('#e6f7af',0,height-29,0,32,29,32,twist())
+    for(let j=0;j<8;j++)canopy(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15,twist())
     // The fork, its perch and the hollow follow the bend of the trunk at
     // 49.5 plan units above the roots (about 12 m at the trial scale).
     const rise=h+(sill-13.5)*s
@@ -422,57 +429,34 @@ export function buildHomes(c) {
     locate(ax,ay,rise,s)
     for(const side of [-1,1]){
       const crook=[side*14,28+side*2,-2]
-      stick('#764223',[side*4,20,-1],crook,2.5,taper)
+      stick('#764223',[side*4,20,-1],crook,2.5,bough)
       for(let j=0;j<3;j++){
         const fork=[side*(17+j*3),33+j,-4+j*3]
         const tip=[side*(22+seed()*6),34+seed()*6,-8+j*6]
-        stick(choose(bark),crook,fork,1.14,taper)
-        stick(choose(bark),fork,tip,.78,taper)
+        stick(choose(bark),crook,fork,1.14,bough)
+        stick(choose(bark),fork,tip,.78,bough)
         spray(tip,4.5+seed()*1.83)
       }
     }
     // Grow a thick bough out of the left of the trunk, with a low fork
     // behind the squirrel and irregular roots around its junction.
-    stick('#734321',[-2,7.5,2.4],[-7.6,12.7,1.1],2.46,taper)
-    stick('#75492d',[-4,10.5,1],[-10.4,14,1],2.06,taper)
-    stick('#6e4225',[-10.4,14,1],[-19,14,0],1.25,taper)
-    stick('#815231',[-18,14,0],[-22,16,-2],.76,taper)
-    stick('#835029',[-14,13.9,.6],[-18.7,16.4,-4.7],.53,taper)
-    stick('#774627',[-18.7,16.4,-4.7],[-21.3,18.4,-4.2],.34,taper)
+    stick('#734321',[-2,7.5,2.4],[-7.6,12.7,1.1],2.46,bough)
+    stick('#75492d',[-4,10.5,1],[-10.4,14,1],2.06,bough)
+    stick('#6e4225',[-10.4,14,1],[-19,14,0],1.25,bough)
+    stick('#815231',[-18,14,0],[-22,16,-2],.76,bough)
+    stick('#835029',[-14,13.9,.6],[-18.7,16.4,-4.7],.53,bough)
+    stick('#774627',[-18.7,16.4,-4.7],[-21.3,18.4,-4.2],.34,bough)
     spray([-24,16.2,-2],2.9)
     // Scale around the animal's feet to keep them on the same perch.
     const animal=.7
     locate(ax-11.8*(1-animal)*s,ay-(1-animal)*s,rise+14.9*(1-animal)*s,s*animal)
-    const squirrelBody=hinge(-12,15.4,1,(bone,t)=>{
-      bone.scale.y=1+.027*sin(t*3.95)
-    })
-    ball('#b14f1e',-12,16.5,1,1.61,1.96,1.23,[0,0,-.45])
-    ball('#edba75',-10.98,16.32,1.4,.71,1.26,.92,[0,0,-.43])
-    const squirrelHead=hinge(-10.99,17.1,1,(bone,t)=>{
-      bone.rotation.z=.105*sin(4.97*t)-.15*Math.sin(t*1.5)
-      bone.rotation.y=.37*sin(1.45*t)+.08*sin(4*t)
-      bone.position.y=.058*sin(3.95*t)
-    })
-    ball('#c56226',-10.55,18,1,1.15,1.07,1.13)
-    ball('#f6c082',-9.72,17.81,1,.74,.57,.68)
-    ball('#43201a',-9.13,17.91,1,.23,.24,.23)
-    hinge(-13.28,16.35,1,(bone,t)=>{
-      bone.rotation.z=.174*sin(2.15*t)+.064*sin(5.4*t)
-      bone.rotation.x=.187*sin(1.43*t)
-    })
-    ball('#a74315',-14.26,17.88,.9,1.64,3.08,1.54,[0,0,.39])
-    ball('#c4581c',-14.83,20.26,.91,1.93,1.66,1.55)
-    ball('#e98230',-13.69,20.2,.92,1.56,1.21,1.46)
-    for(const side of [-1,1]){
-      moving=squirrelHead
-      add(cone,'#a83c12',-10.85,19.1,1+side*.6,.52,1.52,.42,[0,0,.21])
-      ball('#150f0b',-10.11,18.13,1+side*.97,.237,.238,.203)
-      ball('#fff8d1',-10.02,18.23,1+side*1.11,.083,.082,.074)
-      moving=null
-      ball('#a13f15',-11.7,15.36,1+side*.86,1.32,.56,.57)
-      moving=squirrelBody
-      ball('#a74816',-10.47,16.81,1+side*.69,.86,.36,.33,[0,0,-.2])
-    }
+    const perch=new THREE.Group()
+    perch.applyMatrix4(frame)
+    perch.name='Белка на ветке'
+    c.group.add(perch)
+    const squirrel=buildSquirrels(perch,true)
+    squirrel(0)
+    hinge(-12,15.4,1,(_,t)=>squirrel(t))
     moving=null
     const house=c.scale(22)*.79
     locate(ax,ay,h+sill*s,house)
@@ -483,7 +467,7 @@ export function buildHomes(c) {
       const arch=[[side*2, -1.7,z-1.25],[side*2.75,1.8,z-.47],
         [side*2.62,4.45,z-.35],[side*1.75,6.32,z-.4],[side*.37,7.28,z-.7]]
       for(let i=1;i<arch.length;i++)
-        stick(i%2?'#916037':'#7f4f2a',arch[i-1],arch[i],.68,taper)
+        stick(i%2?'#916037':'#7f4f2a',arch[i-1],arch[i],.68,bough)
     }
     door(0,0,z+.55,4.1,6.36,'#7f4322')
     c.block(x,y,9*s);c.shadow(x,y,17*s)
@@ -493,9 +477,12 @@ export function buildHomes(c) {
   }
 
   for(const [area,batches] of areas) for(const [geometry,parts] of batches) {
-    const material=geometry===board?new THREE.MeshBasicMaterial():new THREE.MeshLambertMaterial({flatShading:geometry!==soft})
-    if(area==='middleN'&&geometry!==board)houseFinish(material)
+    const detail=facade.materials.get(geometry)
+    const material=detail??geometry.userData.oakBark??(geometry===board?glassFinish(true):geometry===logShape?facade.bark:
+      new THREE.MeshLambertMaterial({flatShading:geometry!==soft}))
+    if(area==='middleN'&&!detail&&!geometry.userData.oakBark&&geometry!==board&&geometry!==logShape)houseFinish(material)
     const batch=new THREE.InstancedMesh(geometry,material,parts.length)
+    if(detail)batch.userData.passable=true
     batch.name='Homes / '+geometry.type
     if(geometry===crown||geometry===leavesCluster)batch.userData.foliage=true
     parts.forEach(([matrix,color,track],i)=>{

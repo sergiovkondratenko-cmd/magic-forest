@@ -1,7 +1,8 @@
 // Poses are built in an unparented local skeleton. Its animated pieces share
 // geometry batches per dwelling. A pose never changes the static geometry BVH.
 import * as T from 'three'
-import {furMaterial,hareCoat,shortFur} from './hare-coat.js'
+import {coat,furMaterial as pelt} from './canids.js'
+import {furMaterial,hareCoat} from './hare-coat.js'
 
 const {PI,sin,cos,max,min,abs,sqrt}=Math
 const tau=PI*2
@@ -19,7 +20,7 @@ function puppets(group,label,x,y,h,scale,indoors=false){
   const local=new T.Group(),stage=new T.Group(),parts=new Map()
   stage.name=label
   stage.position.set(x,h,-y);stage.scale.setScalar(scale);group.add(stage)
-  const egg=new T.SphereGeometry(1,16,11),nail=new T.CylinderGeometry(.09,1,1,6)
+  const egg=new T.SphereGeometry(1,14,9),nail=new T.CylinderGeometry(.09,1,1,6)
   const mat=indoors
     ?new T.MeshBasicMaterial({vertexColors:true})
     :new T.MeshStandardMaterial({roughness:.9,metalness:0})
@@ -70,7 +71,7 @@ function puppets(group,label,x,y,h,scale,indoors=false){
         stage.visible=stage.position.distanceToSquared(camera.position)<(134*scale)**2
         if(!stage.visible)return
       }
-      animate(t)
+      animate(t,camera)
       local.updateMatrixWorld()
       for(const [mesh,rows] of batches){
         for(let i=0;i<rows.length;i++)mesh.setMatrixAt(i,rows[i][0].matrixWorld)
@@ -84,148 +85,142 @@ function puppets(group,label,x,y,h,scale,indoors=false){
 }
 const blink=(t,seed=0)=>1-.95*max(0,cos(2.08*t+seed))**450
 
-// Amber-tipped guard hairs taper from a broad dark base through a pale
-// band. Put them over the crown as well as the mantle, leaving the face free.
-function spineCoat(stage,rnd){
-  const points=[],tones=[],indices=[]
-  function coat(n,x,y,z,w,h,d,threshold,tilt){
-    for(let j=0;j<n;j++){
-      const v=(j+.5)*2/n-1,q=j*2.3999632,r=sqrt(1-v*v)
-      const u=sin(q)*r,b=cos(q)*r
-      if(b>threshold+tilt*v||v<-.87)continue
-      const l=.27+.21*rnd(),a=.034+.031*rnd(),start=points.length/3
-      const nx=u+.31*(rnd()-.5),ny=v+.25*(rnd()-.5),nz=b-.6
-      const tone=.77+.65*rnd()
-      for(const [k,radius,col] of [[-.06,1,0x281911],[.46,.68,0x4e3524],[.65,.53,0xc29d6a],[.83,.34,0x51321f],[1,.018,0xdbc39f]]){
-        const c=new T.Color(col)
-        for(let i=0;i<4;i++){
-          const angle=i*PI/2+q,A=a*radius*cos(angle),B=a*radius*sin(angle)
-          points.push(x+w*u+l*k*nx+A*cos(q)+B*sin(q)*v,
-            y+h*v+l*k*ny-B*r,z+d*b+l*k*nz-A*sin(q)+B*cos(q)*v)
-          tones.push(c.r*tone,c.g*tone,c.b*tone)
-        }
-      }
-      for(let k=0;k<4;k++)for(let i=0;i<4;i++){
-        const u=start+4*k+i,v=start+4*k+(i+1)%4
-        indices.push(u,v,v+4,u,v+4,u+4)
-      }
-    }
-  }
-  coat(1120,0,1.55,-.16,.96,1.39,.96,.27,.17)
-  coat(805,0,2.59,.26,.83,.79,.8,.35,.57)
-  const mesh=new T.BufferGeometry()
-  mesh.setAttribute('position',new T.Float32BufferAttribute(points,3))
-  mesh.setAttribute('color',new T.Float32BufferAttribute(tones,3))
-  mesh.setIndex(indices);mesh.computeVertexNormals()
-  const quills=new T.Mesh(mesh,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}))
-  quills.name='Ёж / иглы'
-  quills.userData.passable=true
-  stage.add(quills)
-  return quills
-}
-
-export function buildHedgehog(c,x,y,h,s){
-  const {local,stage,solid,oval,spike,eye,finish}=puppets(c.group,'Ёж / яблоко',x,y,h,s)
-  const coat=spineCoat(stage,c.rng(2951))
-  const rnd=c.rng(78865),vellum=shortFur(rnd),soft=(...p)=>solid(vellum,...p)
-  const body=hinge(local)
-  oval(body,'#4a3325',0,1.55,-.16,.975,1.39,.97)
-  soft(body,'#bd8b54',0,1.41,.36,.79,1.24,.79)
-  oval(body,'#4b3522',0,2.59,.26,.84,.79,.81)
-  const head=hinge(body,0,2.55,.52)
-  soft(head,'#b18352',0,0,.08,.732,.65,.75)
-  soft(head,'#c29360',0,-.155,.655,.43,.31,.54,.12)
-  oval(head,'#36201a',0,-.145,1.14,.155,.124,.135)
-  oval(head,'#fbdebb',-.051,-.101,1.253,.044,.029,.035)
-  const eyes=[],paws=[]
-  for(const sign of [-1,1]){
-    oval(head,'#70472a',sign*.71,.16,-.072,.21,.254,.156,0,.41*sign)
-    oval(head,'#bb805a',sign*.727,.172,.004,.139,.181,.138,0,.41*sign)
-    soft(head,'#755036',sign*.439,.033,.591,.162,.134,.097,0,.59*sign)
-    eyes.push(eye(head,sign*.444,.047,.673,.087,sign))
-    soft(body,'#62402a',sign*.465,.361,.224,.238,.315,.304)
-    for(let j=0;j<5;j++){
-      spike(head,'#e8c39c',[sign*.24,-.17,.946],[sign*(.63+.17*rnd()),-.28+j*.072,1.01+.18*rnd()],.005)
-      spike(body,'#654431',[sign*.48+(j-2)*.059,.121,.65],[sign*.48+(j-2)*.071,.07,.896-.038*abs(j-2)],.026)
-    }
-    soft(body,'#634531',sign*.48,.144,.34,.217,.148,.43)
-    const foreleg=hinge(body,.66*sign,1.72,.775)
-    soft(foreleg,'#885331',0,-.13,.29,.208,.25,.495,.39)
-    oval(foreleg,'#9f6b46',-.10*sign,-.268,.739,.213,.173,.217)
-    for(let j=-1;j<2;j++)spike(foreleg,'#573727',
-      [-.14*sign,-.25+j*.085,.84],[-.29*sign,-.3+j*.088,.97],.037)
-    // Two red-cheeked halves rotate outwards to reveal pips and pale flesh.
-    const half=hinge(foreleg,-.37*sign,-.24,.69,.18,0,sign*.11)
-    oval(half,sign<0?'#b73113':'#c73b1b',.035*sign,0,0,.238,.416,.36)
-    oval(half,'#ffdf96',-.089*sign,0,0,.139,.366,.339)
-    for(let i=-1;i<=1;i+=2)oval(half,'#733b19',-.222*sign,.062*i,.025,.025,.043,.036)
-    if(sign===1){
-      spike(half,'#603219',[0,.25,0],[.081,.54,.05],.043)
-      oval(half,'#61902a',.166,.471,.064,.17,.056,.08,0,-.1,.23)
-    }
-    paws.push([sign,foreleg,half])
-  }
-  return finish(t=>{
-    const open=smooth(.46+.64*sin(1.34*t)),lift=smooth(.46+.62*sin(2.68*t+.62))
-    body.rotation.y=-.68+.051*sin(.73*t)
-    body.rotation.x=.033*sin(2.5*t)
-    coat.rotation.copy(body.rotation)
-    head.rotation.set(.15+.18*(1-lift)+.024*sin(12*t),.11*sin(1.34*t),.052*cos(1.91*t))
-    for(const [sign,arm,half] of paws){
-      arm.rotation.set(-.09-lift*(sign<0?.54:.23),sign*(.19*open-.092),.078*sign*cos(2.68*t))
-      half.rotation.y=sign*open*.89
-    }
-    for(const e of eyes)e.scale.y=blink(t)
-  },furMaterial(false,rnd))
-}
-
+// Talpa europaea. The burrow uses survey units. Work in metres within
+// the actor so its short velvet pile and nose vibrissae retain their scale.
 export function buildMoleAnimal(c,x,y,h,s){
-  const {local,solid,oval,spike,eye,finish}=puppets(c.group,'Крот / в ожидании',x,y,h,s)
-  const rnd=c.rng(6921),vellum=shortFur(rnd),soft=(...p)=>solid(vellum,...p)
+  const stage=hinge(c.group,x,h,-y)
+  stage.name='Крот / в ожидании'
+  stage.scale.setScalar(40*s)
+  const actor=hinge(stage),body=hinge(actor),head=hinge(body,0,.071,.012)
+  const rnd=c.rng(6921),material=pelt(),part=parent=>coat(parent,material,rnd)
   const feet=[],arms=[],eyes=[]
-  const actor=hinge(local),body=hinge(actor),head=hinge(body,0,2.97,.64),nose=hinge(head,0,.13,.71)
-  soft(body,'#43372e',0,1.26,-.1,1.29,1.49,1.20,-.15)
-  soft(body,'#544537',0,2.26,.15,1.12,1.31,1.12,.39)
-  soft(head,'#4c4035',0,.14,.16,1.02,.95,1.07,-.21)
-  soft(nose,'#a86b46',0,.19,.35,.59,.48,.812,-.36)
-  oval(nose,'#d58e65',0,.43,.83,.383,.317,.441,-.44)
-  oval(nose,'#7e432b',0,.62,1.164,.179,.141,.125)
+  const glass=new T.MeshStandardMaterial({vertexColors:true,roughness:.19})
+  const velvet=(v,y,z)=>{
+    const copper=smooth(.48+.5*v)*smooth((.085-y)/.043)
+    const gloss=.095*cos(360*z+120*y)+.05*sin(y*650-z*410)
+    return new T.Color(0x292529).lerp(new T.Color(0x665145),copper*.84)
+      .multiplyScalar(.9+.26*smooth(y/.04)+gloss)
+  }
+  const trunk=part(body)
+  trunk.rings([
+    [.091,.014,.001,.001],[.084,.012,.014,.017],[.076,.008,.022,.022],
+    [.062,.004,.027,.026],[.044,0,.031,.029],[.026,-.004,.033,.031],
+    [.014,-.007,.029,.027],[.006,-.007,.023,.021],[.002,-.006,.002,.002]
+  ],'y',(p,u,v,f)=>{
+    f.set(.001*u,-.004,-.002).multiplyScalar(smooth((p.y-.002)/.013))
+    return velvet(v,p.y,p.z)
+  },510000,40,4)
+  trunk.finish()
+  const face=part(head)
+  face.rings([
+    [-.025,0,.001,.001],[-.019,.001,.015,.016],[-.009,.004,.024,.022],
+    [.002,.005,.025,.024],[.014,.005,.022,.021],[.023,.005,.018,.016],
+    [.031,.006,.013,.011],[.037,.007,.008,.007],[.041,.009,.002,.001]
+  ],'z',(p,u,v,f)=>{
+    const orbit=Math.exp(-(((p.y-.011)/.005)**2+((p.z-.022)/.004)**2))
+    const pale=smooth((p.z-.024)/.016)
+    f.set(.001*u,-.0015,-.004).multiplyScalar((1-.73*pale)*(1-.86*orbit))
+    return velvet(-v,.071+p.y,p.z).lerp(new T.Color(0x916557),pale)
+      .multiplyScalar(1-.67*orbit)
+  },930000,48,4)
+  // The lower lip disappears into the cheeks. A mobile, nearly hairless
+  // pink rostrum projects beyond the mouth and bends upwards as it sniffs.
+  face.bead(0x8e6056,0,-.001,.03,.012,.005,.01,0,0,-.2,
+    (p,u,v,f)=>{f.set(.001*u,-.001,-.002);return new T.Color(0x8d5e51)},310000)
+  const snout=hinge(head,0,.007,.032)
+  const nose=part(snout)
+  nose.rings([
+    [-.007,0,.001,.001],[-.002,0,.012,.011],[.004,.001,.009,.008],
+    [.01,.002,.0067,.006],[.014,.004,.005,.0045],[.017,.005,.002,.002]
+  ],'z',(p,u,v,f)=>{
+    f.set(.0007*u,0,-.0017).multiplyScalar(smooth((.006-p.z)/.008))
+    const wrinkle=.095*sin(2280*p.z-2*v+sin(5*u))
+    return new T.Color(0x80544c).lerp(new T.Color(0xd7907a),smooth((p.z+.002)/.013))
+      .multiplyScalar(.93+wrinkle+.19*v)
+  },450000,36,4)
+  nose.bead(0xca7c6a,0,.005,.016,.0052,.0039,.0034,0,0,-.47)
+  nose.thread(0x7f463a,[[0,.005,.0195],[0,.003,.0189],[0,.001,.016]],.00025,.32)
   for(const sign of [-1,1]){
-    eyes.push(eye(head,.748*sign,.375,.864,.095,sign))
-    for(let j=0;j<8;j++)spike(nose,'#bb8c68',[.24*sign,.39,.82],
-      [sign*(.75+.56*rnd()),.055+.109*j,1.06+.31*rnd()],.008)
-    oval(nose,'#462518',.09*sign,.66,1.259,.035,.042,.049)
-    const arm=hinge(body,1.03*sign,2.12,.54)
-    soft(arm,'#443329',0,-.092,.23,.42,.44,.853,.33,-.31*sign)
-    oval(arm,'#bf8359',-.17*sign,-.384,.819,.366,.235,.397,.28,-.44*sign)
-    const foot=hinge(actor,.784*sign,.17,.51)
-    oval(foot,'#8f6244',0,0,.15,.347,.17,.54)
-    feet.push([foot,sign]);arms.push([arm,sign])
-    for(let j=-2;j<=2;j++){
-      const f=sign*j*.124
-      spike(arm,'#d7a775',[f-.18*sign,-.43,1],[f-.252*sign,-.63,1.31-.037*abs(j)],.078)
-      spike(foot,'#c39566',[f,0,.52],[f,-.08,.854-.04*abs(j)],.063)
+    nose.bead(0x472522,sign*.00255,.0058,.01845,.00131,.00101,.00052,sign*.37,sign*.26)
+    nose.thread(0xe29b85,[[sign*.001,.006,.019],[sign*.0025,.0072,.0185],
+      [sign*.0041,.006,.0177],[sign*.0046,.005,.017]],.00041,.28)
+    face.thread(0x312021,[[sign*.013,.0008,.029],[sign*.011,.0009,.034],
+      [sign*.005,.001,.039],[0,.001,.04]],.00058,.34)
+    for(let i=0;i<16;i++){
+      const z=.001+.006*rnd(),x0=.011-.28*z,y0=.009*(rnd()-.53)
+      const along=.014*(rnd()-.25),rise=.025*(rnd()-.57)
+      nose.thread(i%4?0x9b7662:0xe7c89f,[[sign*x0,y0,z],
+        [sign*(x0+.008),y0+.61*rise+.002,z+.53*along],
+        [sign*(x0+.012+.011*rnd()),y0+rise,z+along]],.000102)
+    }
+    const socket=hinge(head,sign*.0174,.011,.022,-.26,sign*1.04)
+    const blink=hinge(socket),eye=coat(blink,glass,rnd)
+    eyes.push(blink)
+    eye.bead(0x492f27,0,0,-.00032,.0032,.0028,.00165)
+    eye.bead(0x161619,0,0,.00054,.00236,.00219,.00161)
+    eye.bead(0xbed2dd,-.00063,.00095,.00192,.00043,.00032,.00021)
+    eye.finish()
+
+    // The digging hand is rotated outwards. Each finger has a pad
+    // and a curved horn claw. The hind toes are longer and much finer.
+    for(const fore of [true,false]){
+      const limb=fore?hinge(body,.024*sign,.053,.009):hinge(actor,.0196*sign,.0043,.013)
+      const a=part(limb)
+      if(fore){
+        arms.push([limb,sign])
+        a.rings([
+          [-.016,0,.001,.001],[-.007,.002,.011,.012],[.006,-.002,.012,.014],
+          [.015,-.006,.009,.01],[.023,-.008,.006,.006],[.026,-.008,.002,.002]
+        ],'z',(p,u,v,f)=>{
+          f.set(.001*u,-.002,.003)
+          return velvet(v,.054,p.z).lerp(new T.Color(0x805849),smooth((p.z-.01)/.014))
+        },510000,24,3)
+        a.bead(0xb0715c,.001*sign,-.009,.022,.0128,.0067,.011,.14*sign,.29*sign,.38)
+        a.bead(0x975948,-.005*sign,-.012,.021,.006,.004,.007)
+      }else{
+        feet.push([limb,sign])
+        a.bead(0x4d3933,-.002*sign,.007,-.007,.0086,.0105,.013,0,0,-.56,
+          (p,u,v,f)=>{f.set(.0005*u,-.002,.001);return velvet(v,.026,p.z)},315000)
+        a.bead(0x995c4d,0,0,.004,.0087,.0044,.0137,.14*sign)
+      }
+      for(let j=-2;j<=2;j++){
+        const width=fore?.0042:.003,sz=fore?.00291:.00199
+        const x0=sign*j*width,y0=fore?-.01+.00144*j:0,z0=fore?.023:.009
+        const reach=(fore?.01:.011)-.00088*j*j
+        const mid=[x0*1.25,y0-.0015,z0+reach]
+        a.thread(0xb67a65,[[x0*.82,y0,z0],[x0,y0+.00054,z0+reach*.53],mid],sz,.78)
+        a.thread(0xc9a580,[mid,[x0*1.34,y0-.002,z0+reach+(fore?.005:.002)],
+          [x0*1.38,y0-(fore?.006:.004),z0+reach+(fore?.009:.004)]],sz*.8,.067)
+      }
+      a.finish()
     }
   }
-  return finish(t=>{
+  nose.finish()
+  face.finish()
+  const update=(camera,t)=>{
+    stage.visible=!camera||stage.position.distanceToSquared(camera.position)<(134*s)**2
+    if(!stage.visible)return
     const theta=.71*t,progress=smooth(.5+.61*sin(theta)),u=2*progress-1
     const walking=smooth((1-abs(u))*3.85)
     const stride=sin(12*PI*progress),sniff=(.21+.79*(1-walking))*(.66+.34*sin(1.33*t))
-    actor.position.set(1.73*u,0,.36-.57*u*u)
+    actor.position.set(.04325*u,0,.009-.01425*u*u)
     const heading=(cos(theta)>0?1:-1)*Math.atan2(1.73,-1.14*u)
     actor.rotation.y=heading*walking+(.41+.23*sin(2.81*t))*(1-walking)
-    body.position.y=.086*abs(stride)*walking+.04*sin(t*2.17)
+    body.position.y=.00215*abs(stride)*walking+.001*sin(t*2.17)
     body.rotation.z=.058*stride*walking
     head.rotation.set(-sniff*.31+.12*walking,.23*sin(2.13*t),.07*cos(1.73*t))
-    nose.rotation.x=sniff*(.088*sin(19*t)-.07)
-    nose.scale.z=1+.066*sin(19*t)*sniff
+    snout.rotation.set(sniff*(.105*sin(19*t)-.07),sniff*.18*cos(t*10.8),0)
+    snout.scale.z=1+.066*sin(19*t)*sniff
     for(const [foot,s] of feet){
-      foot.position.z=.51+s*stride*.22*walking
-      foot.position.y=.17+.16*max(0,s*cos(theta)*cos(12*PI*progress))*walking
+      foot.position.z=.013+s*stride*.0055*walking
+      foot.position.y=.0043+.004*max(0,s*cos(theta)*cos(12*PI*progress))*walking
     }
-    for(const [arm,s] of arms)arm.rotation.x=.12*sin(3.27*t)+s*stride*.25*walking
+    for(const [arm,s] of arms)arm.rotation.set(.12*sin(3.27*t)+s*stride*.25*walking,
+      s*(.17+.16*sniff),s*(.34+.1*sin(3.81*t+s)))
     for(const e of eyes)e.scale.y=blink(t,.4)
-  },furMaterial(false,rnd))
+  }
+  update(null,0)
+  return update
 }
 
 // Four bounds around a small patch at the stump. In flight horizontal
@@ -285,13 +280,15 @@ export function buildKits(c,group,x,y,h,s,family,indoors=false){
   const rnd=c.rng(28314),skins=hareCoat(rnd,indoors)
   const limb=(...args)=>solid(skins.limb,...args)
   const shadow=indoors?null:contactShadows(stage,family.length)
+  const actors=[]
   const updates=family.map(([u,v,k,yaw,fur,tilt,role],i)=>{
     const mother=role==='mother'
     const actor=hinge(local,u,mother?.044:0,v,0,yaw)
     actor.scale.setScalar(k*(indoors?.84:1))
+    actors.push(actor)
     const body=hinge(actor),head=hinge(body,0,2.44,.52)
     const feet=[],ears=[],eyes=[],arms=[]
-    const base=new T.Color(fur).multiplyScalar(mother?.77:.58)
+    const base=new T.Color(fur).lerp(new T.Color(0x736153),.2).multiplyScalar(mother?.79:.58)
     const wool=base.clone().multiplyScalar(1.19)
     const white='#e7d3b3'
     solid(skins.body,body,base,0,0,0,1,1,1)
@@ -319,19 +316,29 @@ export function buildKits(c,group,x,y,h,s,family,indoors=false){
       const ear=hinge(head,sign*.23,.46,-.097)
       solid(skins.ear,ear,base,0,0,0,1,mother?1:.86,1)
       ears.push([ear,sign])
-      const eye=hinge(head,sign*.45,.118,.599,-.156,sign*.955,-.117*sign)
-      oval(eye,'#604632',0,0,-.013,.147,.132,.078)
-      oval(eye,'#241b17',0,0,.014,.127,.11,.064)
-      oval(eye,'#100d0a',0,0,.035,.096,.097,.049)
-      oval(eye,'#fff1d2',-.034,.045,.081,.028,.025,.014)
+      // Recess the eye into the orbital fur. Only the cornea and its
+      // reflection close with the lid, leaving the warm rim in place.
+      const socket=hinge(head,sign*.429,.115,.58,-.156,sign*.955,-.117*sign)
+      const eye=hinge(socket)
+      oval(socket,'#76513a',0,0,-.036,.148,.125,.067)
+      oval(eye,'#66412a',0,-.008,.009,.129,.115,.062)
+      oval(eye,'#321f10',0,0,.019,.114,.102,.064)
+      oval(eye,'#100d0a',0,0,.044,.083,.088,.049)
+      oval(eye,'#484d52',-.008,.036,.087,.053,.017,.006,-.11,0,.12)
+      oval(eye,'#fff1d2',-.034,.045,.089,.019,.016,.009)
+      oval(eye,'#e2ded1',-.059,.022,.084,.007,.008,.005)
       oval(eye,'#c69865',.054,-.055,.071,.013,.009,.01)
       eyes.push(eye)
-      oval(snout,white,sign*.108,-.118,-.029,.154,.13,.119)
+      limb(snout,white,sign*.108,-.118,-.029,.154,.13,.119)
+      spike(snout,'#644737',[0,-.178,.095],[sign*.138,-.205,.059],.014)
       oval(snout,'#2c1d19',sign*.052,.012,.156,.02,.013,.011)
-      for(let j=0;j<7;j++){
-        const a=[(.139+.06*rnd())*sign,-.068-.084*rnd(),.063]
-        const b=[(.73+.29*rnd())*sign,-.19+.056*j,-.098+rnd()*.37]
-        spike(snout,j%2?'#dbc599':'#735239',a,b,.0065)
+      for(let j=0;j<10;j++){
+        const a=[(.119+.056*rnd())*sign,-.068-.084*rnd(),.037]
+        const b=[(.69+.34*rnd())*sign,-.32+.053*j,-.18+rnd()*.3]
+        const mid=[(a[0]+b[0])*.5,(a[1]+b[1])*.5+.024,(a[2]+b[2])*.5+.047]
+        const hair=j%3?'#cdb999':'#644633'
+        spike(snout,hair,a,mid,.0035)
+        spike(snout,hair,mid,b,.00187)
       }
     }
     // A mother in the weaving room turns a small carrot up to her mouth.
@@ -361,7 +368,8 @@ export function buildKits(c,group,x,y,h,s,family,indoors=false){
       body.position.y=.079*leap
       head.rotation.set(.037+.073*sin(2.14*t+f)-.21*leap+.24*nibble+sniff,
         (mother?.18:.27)*sin(1.75*t+f)*(1-nibble),.048*cos(2.36*t+f))
-      snout.position.y=-.177+sniff
+      snout.position.y=-.177+sniff+.018*nibble*sin(16*t)
+      snout.scale.z=1+sniff*2.3
       if(carrot)carrot.position.set(0,1.62+.046*nibble,1.56-.02*nibble)
       for(const foot of feet){
         foot.position.z=.062+leap*(phase*1.73-1.21)
@@ -374,10 +382,26 @@ export function buildKits(c,group,x,y,h,s,family,indoors=false){
       }
       for(const [ear,sign] of ears){
         const flick=.25*max(0,cos(2.22*t+sign+f))**23
-        ear.rotation.set(-tilt-.78*leap-.19*compress+flick,.23*sign,-.20*sign+.079*sin(2.13*t+f))
+        ear.rotation.set(-tilt-.78*leap-.19*compress+flick,
+          sign*(.23+.82*flick+.12*sin(2.43*t+f+sign)),-.20*sign+.079*sin(2.13*t+f))
       }
       for(const eye of eyes)eye.scale.y=blink(t,f)
     }
   })
-  return finish(t=>{for(const update of updates)update(t)},furMaterial(indoors,rnd))
+  // Each shape is shared by all littermates. Keep the nearest animal's
+  // density and skip subpixel guard hairs when the family is distant.
+  const focus=new T.Vector3()
+  return finish((t,camera)=>{
+    for(const update of updates)update(t)
+    if(!camera)return
+    focus.copy(camera.position).sub(stage.position).divideScalar(s)
+    focus.y-=2
+    let distance=Infinity
+    for(const a of actors)distance=min(distance,focus.distanceTo(a.position)/a.scale.x)
+    const density=smooth((31-distance)/24)**2
+    for(const g of Object.values(skins)){
+      const shell=g.userData.shell
+      g.setDrawRange(0,shell+3*Math.floor((g.index.count-shell)/3*density))
+    }
+  },furMaterial(indoors,rnd))
 }

@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {slatePhoto} from './photos.js'
+import {basis,miner,minerBatch} from './miners.js'
 const {PI,sin,cos,hypot,atan2}=Math
 const v=(...a)=>new T.Vector3(...a)
 const up=v(0,1,0)
@@ -45,6 +47,49 @@ export function houseFinish(material){
  return material
 }
 
+// Hand-set flagstones have chipped sides, a worn upper bevel, moss along
+// the shaded edge and continuous mineral detail at survey scale.
+function paving(){
+ const vertices=[],indices=[],n=9
+ for(const [h,r] of [[-.54,1],[.124,.994],[.398,.901],[.5,.601],[.535,.01]]){
+  for(let j=0;j<n;j++){
+   const a=2*PI*j/n+.113*sin(j*13.25),d=r*(.969+.077*cos(j*4.82))
+   const k=vertices.length/3,b=j?k-1:k+n-1
+   vertices.push(d*sin(a),h+.067*r*cos(4*a),d*cos(a))
+   if(k>=n)indices.push(b-n,k-n,k,k,b,b-n)
+  }
+ }
+ // Close the tiny central polygon.
+ const k=vertices.length/3-n
+ for(let j=1;j<n-1;j++)indices.push(k,k+j,k+j+1)
+ const g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+ g.setIndex(indices)
+ g.computeVertexNormals()
+ return g
+}
+function flagstoneMaterial(){
+ const mat=new T.MeshLambertMaterial()
+ mat.customProgramCacheKey=()=>'village-flagstones'
+ mat.onBeforeCompile=shader=>{
+  shader.uniforms.slate={value:slatePhoto}
+  shader.vertexShader='varying vec3 stoneUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   stoneUV=vec3(position.xz*1.42+fract(instanceMatrix[3].xz*.623)*43.,position.y);
+  `)
+  shader.fragmentShader='uniform sampler2D slate; varying vec3 stoneUV;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 mineral=texture2D(slate,stoneUV.xy*.213).rgb;
+   vec3 grain=texture2D(slate,stoneUV.yx*.773).rgb;
+   float rim=smoothstep(.06,.448,stoneUV.z+.15*(mineral.g-.26));
+   vec3 moss=vec3(.057,.071,.026)*(1.+1.62*grain.g);
+   vec3 worn=diffuseColor.rgb*(.43+1.684*mineral+.761*grain);
+   diffuseColor.rgb=mix(moss,worn,.355+.645*rim);
+  `)
+ }
+ return mat
+}
+
 export function buildVillage(c,doors){
  const r=c.rng(591),pick=a=>a[Math.floor(r()*a.length)]
  const group=new T.Group()
@@ -55,6 +100,10 @@ export function buildVillage(c,doors){
  const dark='#553624',iron='#454440',brass='#c3954d'
  const blocks=new T.BoxGeometry(),logs=new T.CylinderGeometry(1,1,1,10),end=new T.CylinderGeometry(.16,1,1,10)
  const round=new T.SphereGeometry(1,10,7),batches=new Map()
+ const earthenware=new T.LatheGeometry([[0,0],[.292,0],[.332,.031],[.329,.082],
+  [.429,.25],[.478,.447],[.451,.643],[.336,.758],[.268,.84],[.263,.913],
+  [.304,.942],[.293,.993],[.266,1],[.222,.971],[.219,.844],[.253,.793],[.031,.676]].map(([x,y])=>new T.Vector2(x,y)),24)
+ const trimBand=new T.TorusGeometry(1,.048,5,24).rotateX(PI/2)
  const frame=new T.Matrix4(),m=new T.Matrix4()
  const at=(x,y,ang=0)=>frame.makeRotationY(ang).setPosition(x,floor,-y)
  function part(shape,color,x,h,z,w,t,d,rot){
@@ -119,9 +168,9 @@ export function buildVillage(c,doors){
  }
  const metal='#525860',clay='#b7663d',brick=['#985337','#b66447','#af694a','#985535']
  function pitcher(x,h,z,s=1,color=clay){
-  ball(color,x,h+.4*s,z,.46*s,.5*s,.46*s)
-  part(logs,color,x,h+.81*s,z,.31*s,.36*s,.31*s)
-  part(logs,'#503521',x,h+s,z,.235*s,.036*s,.235*s)
+  part(earthenware,color,x,h,z,s,s,s)
+  for(const [y,r] of [[.16,.379],[.652,.451],[.718,.384]])part(trimBand,'#dab782',x,h+y*s,z,r*s,r*s,r*s)
+  part(logs,'#382117',x,h+.777*s,z,.256*s,.036*s,.256*s)
   for(let k=0;k<4;k++){
    const p=i=>[x+s*(.32+.3*sin(i*PI/4)),h+s*(.56+.3*cos(i*PI/4)),z]
    rod(color,p(k),p(k+1),s*.065)
@@ -194,7 +243,10 @@ export function buildVillage(c,doors){
   for(let i=0;i<3;i++){
    const angle=i*2*PI/3
    part(logs,'#f1d5a9',x+1.8*sin(angle),2.57,12+1.8*cos(angle),.69,.13,.69)
-   ball('#bf4821',x+1.8*sin(angle),2.85,12+1.8*cos(angle),.36,.34,.35)
+   const u=x+1.8*sin(angle),v=12+1.8*cos(angle)
+   ball('#af4028',u,2.891,v,.348,.337,.359)
+   rod(dark,[u,3.181,v],[u+.067,3.342,v],.026)
+   ball('#607835',u+.146,3.287,v,.141,.031,.078,[0,.419,.203])
   }
   pitcher(x,2.55,12,1.23)
   c.block(743+x,991,2.95)
@@ -238,8 +290,16 @@ export function buildVillage(c,doors){
  for(let i=-1;i<2;i++){
   box('#644631',i*5,.32,0,3.8,.77,16)
   for(let j=-6;j<7;j+=2)for(let k=-1;k<=1;k++){
-   ball(i===0?'#79994d':'#56794e',i*5+k*.48,1.24+r()*.43,j,.72,.86,.59,[0,0,-k*.52])
-   if(i===1)ball('#b67ea7',i*5+k*.48,2,j,.26,.56,.21)
+   const h=1.24+r()*.43,x=i*5+k*.49
+   rod('#63753d',[x,.625,j],[x+.172*k,h+.494,j],.039)
+   for(let q=0;q<7;q++){
+    const a=2.399*q+1.56*j+i
+    ball(['#6b8734','#819c46','#476830','#527438'][(q+3+k)%4],x+.427*sin(a),h-.39+q*.083,j+.422*cos(a),.151,.065,.563,[-.38-.076*q,a,0])
+   }
+   if(i===1)for(let q=0;q<7;q++){
+    const a=2.399*q
+    ball(q%3?'#ac74a7':'#cb9bc2',x+.169*k+.069*sin(a),h+.267+.053*q,j+.084*cos(a),.092,.118,.083)
+   }
   }
  }
  c.box(684,936,7,8)
@@ -253,7 +313,7 @@ export function buildVillage(c,doors){
  c.box(816,1005,4.32,.62)
  // A slightly irregular stone lane links the ten thresholds with the
  // common and gate. The stones have no raised collision curb.
- const lane=new T.CylinderGeometry(.91,1,1,6)
+ const lane=paving()
  const street=[[885,965],[848,975],[787,973],[748,977],[703,978],[648,987],[594,995],[562,995]]
  function pave([x,y],[a,b],rows){
   const dx=a-x,dy=b-y,n=Math.round(hypot(dx,dy)/2.58),angle=atan2(dy,dx)
@@ -272,9 +332,9 @@ export function buildVillage(c,doors){
   if(a!==u)pave([x,ty],[x,b+(t-b)*(x-a)/(u-a)],2)
  }
  for(const [shape,parts] of batches){
-  const material=houseFinish(new T.MeshLambertMaterial())
+  const material=shape===lane?flagstoneMaterial():houseFinish(new T.MeshLambertMaterial())
   const mesh=new T.InstancedMesh(shape,material,parts.length)
-  if(shape===lane)mesh.userData.passable=true
+  if(shape===lane||shape===trimBand)mesh.userData.passable=true
   mesh.name='Деревенька / '+shape.type
   parts.forEach(([pose,color],i)=>{mesh.setMatrixAt(i,pose);mesh.setColorAt(i,color)})
   group.add(mesh)
@@ -302,197 +362,180 @@ export function buildVillage(c,doors){
   ['Мельник',579.25,976.2,-1.13,'watch']
  ]
  const population=Math.ceil(doors.length*1.7)
- // All poses are computed on invisible joints. One instanced batch per
- // primitive carries the visible skin of every villager.
- const people=new T.Group(),parts=new Map()
+ const people=new T.Group()
  people.name='Жители деревеньки'
  group.add(people)
- const skinShape=new T.SphereGeometry(1,9,6),tube=new T.CylinderGeometry(1,1,1,8),
-       tunic=new T.CylinderGeometry(.78,1,1,11),square=new T.BoxGeometry()
- function joint(parent,x=0,y=0,z=0,a=0,b=0,d=0){
-  const part=new T.Object3D()
-  part.position.set(x,y,z);part.rotation.set(a,b,d)
-  parent?.add(part)
-  return part
- }
- function limb(parent,shape,color,x,y,z,w,h,d,...pose){
-  const bone=joint(parent,x,y,z,...pose)
-  bone.scale.set(w,h,d)
-  if(!parts.has(shape))parts.set(shape,[])
-  parts.get(shape).push({bone,color:new T.Color(color)})
-  return bone
- }
- const bud=(p,...args)=>limb(p,skinShape,...args)
- const slab=(p,...args)=>limb(p,square,...args)
- const roll=(p,...args)=>limb(p,tube,...args)
- const hats=['#576c32','#2e6351','#7f5427','#668445','#375c51','#843d2a']
- const cloth=['#376762','#764025','#b59449','#757140','#4c7042','#345969']
- const hairColors=['#73401d','#bb7843','#b5aaa0','#533727','#7b4729','#98653a']
- const collisionBodies=new T.InstancedMesh(tube,new T.MeshBasicMaterial(),population)
+ const b=minerBatch(people,c.group.parent?.userData.outdoor??{})
+ const collisionBodies=new T.InstancedMesh(new T.CylinderGeometry(1,1,1,8),new T.MeshBasicMaterial(),population)
  collisionBodies.name='Жители / опора коллизий';collisionBodies.visible=false
  group.add(collisionBodies)
  for(let i=0;i<population;i++){
   const [role,x,y,ang,task]=work[i%work.length]
-  const lady=[4,5,7,11,14].includes(i)
+  const braids=[4,5,7,11,14].includes(i)
   const scale=['hammer','saw','pour','weave','bake'].includes(task)?1:.88+.17*r()
-  const origin=joint(null,x,floor,-y,0,ang),chest=joint(origin,0,1.46,0)
-  origin.scale.setScalar(scale)
-  const head=joint(chest,0,2.54,.012)
-  const skin=pick(['#d2966a','#e4af83','#eeb98f','#dd9d6b'])
-  const shirt=cloth[i%cloth.length],hat=hats[(i*5+2)%hats.length],hair=hairColors[(i*5+4)%hairColors.length]
-  const apron=['hammer','saw','turn','bake','pour'].includes(task)
-  const pants=pick(['#534531','#3e3a30','#423931','#534035']),boot='#522f20'
-  const arms=[],eyes=[]
-  for(const side of [-1,1]){
-   const u=.41*side
-   bud(origin,pants,u,1.25,0,.43,.82,.46)
-   roll(origin,boot,u,.65,.07,.412,.7,.443)
-   roll(origin,'#835133',u,.95,.07,.45,.21,.48)
-   bud(origin,boot,u,.354,.31,.46,.354,.676)
-   bud(origin,'#35211c',u,.135,.33,.485,.127,.689)
-   const arm=joint(chest,side*.893,1.51,0,0,0,side*.28)
-   const sleeve='#c8bb91'
-   bud(arm,shirt,0,-.31,0,.381,.58,.407)
-   roll(arm,sleeve,0,-.613,0,.336,.165,.361)
-   const elbow=joint(arm,0,-.741,0,-.39)
-   bud(elbow,sleeve,0,-.28,0,.308,.457,.332)
-   roll(elbow,'#774632',0,-.565,0,.302,.214,.313)
-   const fist=joint(elbow,0,-.86,0)
-   bud(fist,skin,0,0,0,.315,.346,.338)
-   bud(fist,skin,-.224*side,.094,.095,.147,.224,.186)
-   arms.push({arm,elbow,fist})
-   bud(head,skin,side*.762,-.047,.003,.235,.326,.207,0,0,-side*.33)
-   bud(head,'#bd7751',side*.854,-.09,.16,.086,.14,.07)
-   bud(head,hair,side*.69,.122,.088,.193,.362,.501)
-  }
-  limb(chest,tunic,shirt,0,.79,0,1.078,1.7,.785)
-  roll(chest,'#573b23',0,.446,0,1.055,.319,.786)
-  slab(chest,brass,0,.46,.783,.362,.238,.094)
-  slab(chest,'#6b4a29',0,.46,.84,.178,.112,.066)
-  if(apron){
-   const shade=task==='bake'||task==='pour'?'#d6c8a1':'#75462d'
-   slab(chest,shade,0,.437,.735,1.451,1.22,.17,.085)
-   slab(chest,shade,0,1.296,.585,1.06,.757,.172,-.166)
-   for(const s of [-1,1]){
-    slab(chest,'#95693e',s*.522,1.693,.353,.18,.694,.175,-.892)
-    bud(chest,brass,s*.493,1.48,.626,.08,.08,.066)
-   }
-  }else for(let j=0;j<3;j++)bud(chest,brass,0,.86+j*.26,.709-.043*j,.077,.077,.069)
-  roll(chest,'#ecdcac',0,1.73,0,.704,.253,.626)
-  bud(head,skin,0,0,.053,.815,.861,.772)
-  bud(head,hair,0,.127,-.257,.829,.86,.729)
-  for(const side of [-1,1]){
-   const eye=joint(head,side*.309,.105,.771)
-   bud(eye,'#f5e5ce',0,0,-.014,.151,.152,.081)
-   bud(eye,'#31261c',0,.011,.031,.105,.126,.073)
-   bud(eye,'#fffdef',.035,.057,.093,.029,.032,.017)
-   eyes.push(eye)
-   bud(head,hair,.343*side,.311,.748,.235,.081,.083,0,0,-side*.134)
-   bud(head,'#db8d69',side*.488,-.128,.636,.179,.123,.086)
-  }
-  bud(head,'#e6a16e',0,-.076,.812,.258,.205,.248)
-  bud(head,'#6c341e',0,-.39,.73,.205,.056,.054)
-  if(lady){
-   for(const side of [-1,1]){
-    for(let k=0;k<6;k++)bud(head,hair,side*(.74+.069*(k%2)),-.24-.21*k,.158+.061*k,
-     .167-.011*k,.201,.158,0,0,.28*side*(k%2?1:-1))
-    roll(head,brass,side*.788,-1.243,.464,.15,.154,.164)
-   }
-  }else{
-   const span=.494+r()*.373
-   for(const side of [-1,1]){
-    for(let j=0;j<3;j++)bud(head,hair,side*(.183+j*.177),-.574+j*.077,.579-j*.061,
-     .236,span-j*.1,.30,.06,.08,side*(.229+j*.12))
-    bud(head,hair,.244*side,-.264,.822,.312,.161,.153,0,.13*side,-.283*side)
-   }
-   if(i%2)roll(head,brass,0,-.366-span,.577,.306,.133,.238)
-  }
-  // Gathered wool caps and leather bands, unlike pointed mountain hoods.
-  const cap=joint(head,0,.577,-.11,-.083,0,.079*(i%3-1))
-  const vol=.47+.12*(i%3)
-  bud(cap,hat,-.043,.242,-.061,.986,vol,.984)
-  roll(cap,'#6c4225',0,.02,0,.953,.226,.945)
-  roll(cap,'#957141',0,-.041,0,.961,.051,.96)
-  bud(cap,brass,0,vol+.222,-.018,.146,.13,.145)
-  bud(cap,'#deb667',.597,.069,.743,.115,.113,.114)
-  bud(cap,i%2?'#9ebc5c':'#e9bb5e',.842,.376,.686,.126,.486,.084,0,0,-.66)
-  const hand=arms[0].fist
-  if(task==='hammer'){
-   roll(hand,dark,0,0,.31,.086,.98,.086,PI/2)
-   slab(hand,metal,0,-.34,.726,.551,.63,.44)
-  }
-  if(task==='drink'||task==='pour'){
-   roll(hand,'#b58040',0,-.19,.32,.288,.72,.292)
-   for(const k of [-.51,.11])roll(hand,brass,0,k,.32,.31,.085,.309)
-   roll(hand,'#523017',0,.14,.32,.26,.052,.26)
-  }
-  if(task==='saw'){
-   slab(hand,'#a49c8e',0,-1.21,.19,.106,2.74,.53)
-   slab(hand,dark,0,-.109,.06,.24,.23,1.01)
-   for(let k=0;k<9;k++)slab(hand,'#635944',0,-.6-k*.239,.45,.113,.21,.22,.63)
-  }
-  if(task==='watch'){
-   roll(hand,dark,0,0,.03,.116,5,.121,-.21)
-   bud(hand,brass,0,2.31,-.46,.22,.333,.22)
-  }
+  const frame=basis(null,x,floor,-y,ang).scale(v(scale,scale,scale))
+  // Keep the original number of draws between residents. Occupations and
+  // body sizes remain fixed when a cottage is resized.
+  const skin=r(),apron=r(),age=braids?.47:r(),phase=r()*2*PI,speed=1.8+r()
+  const traits=[(i%6+.5)/6,((i*5+2)%6+.5)/6,((i*3+2)%5+.5)/5,age,apron,skin,apron,phase/(2*PI)]
   residents.push({role,x,y,task})
   c.block(x,y,1.04*scale);c.shadow(x,y,2.15,1.95)
   collisionBodies.setMatrixAt(i,m.makeScale(1.034*scale,4.99*scale,1.034*scale).setPosition(x,floor+2.49*scale,-y))
-  const phase=r()*PI*2,speed=1.8+r()
-  function animate(t){
-   const clock=phase+t*speed,breath=sin(clock*.91),beat=sin(clock*1.53)
-   const strike=(.5+.5*beat)**2
-   const blink=Math.abs(sin(clock*.374))
-   for(const eye of eyes)eye.scale.y=.053+.947*Math.min(1,blink*20)
-   const working=['hammer','saw','turn','weave','bake','tend'].includes(task)
-   head.rotation.y=working?.139*sin(clock*.51):.357*sin(clock*.67)
-   head.rotation.x=(working?.315:0)+.068*sin(clock+.91)
-   chest.rotation.x=(working?.152:.026)+.027*breath+(task==='hammer'?.14*strike:0)
-   chest.rotation.y=.074*sin(clock*.44)
-   chest.position.y=1.466+breath*.031
-   for(const [j,{arm,elbow,fist}] of arms.entries()){
-    const hand=j===0,signal=sin(clock*1.68+3.14*j)
-    let bend=-.27-.088*breath,curl=-.472+.135*signal
-    if(task==='hammer'){bend=hand?-1.989+1.19*strike:-.98;curl=hand?-.61:-.576}
-    if(task==='saw'){bend=hand?-1.104+.288*beat:-.726;curl=-.536}
-    if(task==='drink'&&hand){bend=-.991-.484*signal;curl=-1.122-.669*signal}
-    if(['pour','tend','weave','bake','turn'].includes(task)){bend=-1+.249*signal;curl=-.739-.163*beat}
-    if(['talk','listen'].includes(task))curl=-.954+signal*(task==='talk'?.572:.244)
-    if(task==='watch'&&hand){bend=-.38;curl=-.935}
-    arm.rotation.x=bend
-    arm.rotation.z=(j?1:-1)*(.222+signal*.051)
-    elbow.rotation.x=curl
-    fist.rotation.x=task==='hammer'?0:-(bend+curl+chest.rotation.x)
-    if(task==='pour'&&hand)fist.rotation.z=signal*.55
-   }
-   origin.updateMatrixWorld()
-  }
-  poses.push({x,y,animate})
-  animate(0)
- }
- const streams=[]
- for(const [shape,joints] of parts){
-  const mesh=new T.InstancedMesh(shape,new T.MeshLambertMaterial(),joints.length)
-  mesh.userData.passable=true
-  mesh.name='Лесные гномы / '+shape.type
-  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  joints.forEach(({bone,color},i)=>{
-   mesh.setColorAt(i,color)
-   mesh.setMatrixAt(i,bone.matrixWorld)
-  })
-  mesh.computeBoundingSphere();mesh.boundingSphere.radius+=5
-  people.add(mesh);streams.push({joints,mesh})
+  poses.push({frame,task,phase,speed,traits,x,y,braids,i})
  }
  function update(camera,t=0){
   const {x,y,z}=camera.position
   people.visible=Math.abs(x-715)<422&&Math.abs(z+980)<305&&Math.abs(y-floor)<250
   if(!people.visible)return
-  for(const pose of poses)if(hypot(x-pose.x,z+pose.y)<142)pose.animate(t)
-  for(const {joints,mesh} of streams){
-   joints.forEach(({bone},i)=>mesh.setMatrixAt(i,bone.matrixWorld))
-   mesh.instanceMatrix.needsUpdate=true
+  b.clear()
+  for(const actor of poses){
+   const dist=hypot(x-actor.x,z+actor.y,y-floor-3)
+   if(dist>155)continue
+   const detail=dist<22
+   b.detail(detail,dist<11)
+   if(dist>48){
+    miner(b,{frame:actor.frame,forest:true,distant:true,braids:actor.braids},t,actor.traits,false)
+    continue
+   }
+   villageLife(b,actor,t,detail)
   }
+  b.commit()
  }
  return {residents,facilities,wallHeight,floor,update}
+}
 
+// Every target is local to the resident. Tool handles and contact points
+// stay together as shoulders and elbows follow the work.
+const brass='#c3954d',metal='#646069',oak='#824928',dark='#462c22'
+const hot=new T.Color(1.83,.619,.044),ember=new T.Color(2.26,.278,.036)
+function villageLife(b,actor,t,detail){
+ const {frame,task,phase,speed,traits,braids,i}=actor
+ const clock=t*speed+phase,beat=sin(clock*1.53),sway=cos(clock*.72)
+ const pose={frame,forest:true,braids,job:task,grips:[],twist:.031*sway,
+   lean:.032+.015*sin(clock),nod:.058*sin(clock*.63),look:.307*sin(clock*.56)}
+ const hands=pose.grips
+ const {ball,box,bar,ring}=b
+ if(task==='hammer'){
+  const u=clock*.26%1
+  const strike=Math.min(1,Math.max(0,(u-.49)/.191)),fall=strike*strike*(3-2*strike)
+  const raise=u<.49?.5-.5*cos(PI*u/.49):1-fall
+  const pull=raise+(u>.684?.093*sin((u-.684)*PI/.316):0)
+  pose.job='smith';pose.lean=.247-.357*pull;pose.nod=.259+.22*pull;pose.look=-.233
+  pose.twist=-.188+.358*pull
+  const hand=hands[0]=v(-.706,3.33+1.17*pull,1.286-.36*pull)
+  const hammer=basis(frame,hand.x,hand.y,hand.z,0,-1.32*pull)
+  bar(hammer,oak,0,0,-.34,0,0,1.212,.089)
+  box(hammer,metal,0,.081,1.051,.524,.824,.481)
+  box(hammer,'#918b80',0,-.269,1.051,.557,.135,.535)
+  box(hammer,dark,0,.019,1.051,.543,.204,.523)
+  hands[1]=v(.747,2.842,1.373)
+  for(const s of [-1,1])bar(frame,metal,.764+s*.096,2.842,1.22,.347-s*.085,2.885,2.259,.043)
+  if(detail){
+   // Airborne scale from the anvil and a separate bed of coals in the forge.
+   if(u>.658){
+    const d=(u-.658)*1.39
+    for(let j=0;j<18;j++){
+     const vx=3.21*sin(j*3.84),vz=2.48*cos(j*2.42),vy=1.92+j*.243
+     const at=f=>[-.706+vx*f,3.03+f*(vy-13.7*f),2.275+vz*f]
+     bar(frame,j%3?hot:ember,...at(d),...at(d+.013),.016)
+    }
+   }
+   for(let j=0;j<17;j++){
+    const q=(t*1.45+j*.417)%1
+    ball(frame,j%3?ember:hot,1.36*sin(j*2.39),2.87+.91*q,-3.29+.189*cos(j*2.8),.14*(1-q),.324,.143*(1-q),.14,0,.24*sin(j+clock*3))
+   }
+  }
+ }else if(task==='saw'){
+  // Pull the narrow saw back and forth in the kerf on the trestle.
+  pose.lean=.193+.129*beat;pose.look=-.136;pose.nod=.361
+  const depth=1.126+.498*beat,height=2.907+.061*beat
+  hands[0]=v(-.407,height,depth)
+  hands[1]=v(.407,3.014,1.944)
+  const saw=basis(frame,-.407,height,depth,0,.116)
+  bar(saw,dark,0,-.311,0,0,.353,0,.128)
+  for(const s of [-1,1])bar(saw,brass,0,s*.24,0,0,s*.2,.48,.058)
+  box(saw,'#a69e89',0,0,1.87,.061,.487,2.81)
+  if(detail)for(let j=0;j<20;j++)box(saw,metal,0,-.244,.511+.14*j,.073,.117,.112,.72)
+ }else if(task==='drink'||task==='pour'){
+  const pour=task==='pour'
+  const sip=.5-.5*cos(clock*.86),f=sip*sip
+  const hand=hands[0]=pour?v(-.52+.248*f,3.77+.22*f,1.45+.16*f):v(-.891+.516*f,2.662+1.454*f,.893+.131*f)
+  const mug=basis(frame,hand.x+.287,hand.y,hand.z,0,pour?1.22*f:-.613*f,pour?-.451*f:0)
+  pose.look*=1-f;pose.nod=pour?.28:-.215*f;pose.lean=pour?.153:.037
+  bar(mug,oak,0,-.34,0,0,.32,0,.264)
+  for(const h of [-.263,.27])ring(mug,brass,0,h,0,.274,PI/2)
+  ring(mug,brass,-.278,0,0,.174)
+  bar(mug,'#5c2a14',0,.321,0,0,.326,0,.237)
+  if(pour){
+   hands[1]=v(.398,3.178,1.748)
+   bar(frame,'#b46135',.216,2.917,1.913,.216,3.422,1.913,.229)
+   ring(frame,brass,.216,3.414,1.913,.225,PI/2)
+   if(f>.748)bar(frame,'#c68132',.183,3.898,1.945,.216,3.412,1.913,.034)
+  }
+ }else if(task==='weave'){
+  pose.look=-.342*beat;pose.nod=.156;pose.lean=.171
+  const x=1.214*beat,h=3.966+.106*cos(clock*1.53)
+  hands[0]=v(Math.min(-.36,x),h,1.901)
+  hands[1]=v(Math.max(.36,x),h,1.901)
+  ball(frame,oak,x,h,2.018,.564,.109,.138)
+  bar(frame,'#efe0b4',x-.221,h,2.081,x+.221,h,2.081,.111)
+  bar(frame,'#e7c293',x,h,2.081,-3.32,3.957,2.133,.021)
+ }else if(task==='turn'){
+  pose.look=-.091;pose.nod=.376;pose.lean=.191
+  const wheel=basis(frame,0,2.653,2.016,clock*2)
+  bar(wheel,oak,0,0,0,0,.116,0,.849)
+  const clay='#b36944'
+  ball(wheel,clay,0,.461,0,.462,.411,.468)
+  bar(wheel,clay,0,.693,0,0,.921,0,.319)
+  ring(wheel,clay,0,.914,0,.333,PI/2)
+  bar(wheel,dark,0,.919,0,0,.926,0,.28)
+  for(const s of [-1,1])hands.push(v(.489*s,3.163+.197*sin(clock+.221*s),1.747))
+ }else if(task==='bake'){
+  pose.lean=.198+.062*beat;pose.nod=.324;pose.look=.123*sway
+  ball(frame,'#ecc786',0,2.816,1.729,.794,.151,.44)
+  const rolling=basis(frame,0,3.064,1.694+.331*beat,0,beat*2)
+  bar(rolling,oak,-.818,0,0,.818,0,0,.164)
+  bar(rolling,dark,-1.081,0,0,1.081,0,0,.083)
+  for(const s of [-1,1])hands.push(v(.91*s,3.114,1.694+.331*beat))
+ }else if(task==='watch'){
+  hands[0]=v(-1.036,2.71,.764)
+  bar(frame,dark,-1.133,.012,.764,-.948,5.361,.764,.097)
+  ball(frame,brass,-.948,5.389,.764,.149,.211,.151)
+  pose.look=.546*sway
+ }else if(task==='tend'){
+  pose.lean=.178+.063*sway;pose.nod=.26;pose.look=.217*beat
+  if(i===7){
+   const x=.782*beat
+   hands[0]=v(x-.484,2.841,1.136)
+   hands[1]=v(x+.381,3.456,.968)
+   bar(frame,oak,x-.512,2.801,1.153,x+.402,3.484,.959,.063)
+   bar(frame,oak,x-.512,2.801,1.153,x-1.252,.613,2.78,.062)
+   box(frame,metal,x-1.263,.577,2.863,.612,.141,.384,.361)
+  }else if(i===3){
+   hands[0]=v(-.653,2.862+.232*beat,1.39)
+   hands[1]=v(.563,2.769+.232*beat,1.41)
+   box(frame,oak,-.046,2.811+.232*beat,1.473,1.172,.877,.126)
+   box(frame,'#dda847',-.046,2.811+.232*beat,1.462,.981,.68,.172)
+   if(detail)for(let j=0;j<19;j++){
+    const u=clock*(1.1+j*.037)+j*2.39
+    const bee=basis(frame,5.317*sin(j*3.67)+.972*sin(u),2.068+1.347*sin(u*1.21),2.497+1.022*cos(u),u+PI/2)
+    ball(bee,'#a66a20',0,0,0,.037,.036,.063)
+    ball(bee,dark,0,0,.053,.027,.026,.031)
+    for(const s of [-1,1])ball(bee,'#e2ddc3',s*.038,.036,0,.031,.009,.061,.417,0,s*sin(clock*27)*.54)
+   }
+  }else{
+   hands[0]=v(-.466,2.24+.12*beat,1.008)
+   const basket=basis(frame,-.466,1.659+.12*beat,1.008)
+   bar(basket,oak,0,-.278,0,0,.24,0,.421)
+   ring(basket,brass,0,.212,0,.381)
+   for(let j=0;j<3;j++)ring(basket,dark,0,-.216+.196*j,0,.421,PI/2)
+  }
+ }else if(task==='talk'||task==='listen'){
+  const talk=task==='talk'
+  pose.speech=talk?(.5+.5*sin(clock*5))*Math.max(0,sway+.33):0
+  pose.look=.116*sway;pose.nod=(talk?.063:.129)*sin(clock*1.24)
+  hands[0]=v(-.859+.191*sway,2.914+(talk?.393:.116)*beat,.949+.276*sway)
+  hands[1]=v(.947,2.411+.227*sway,.614-.191*beat)
+ }
+ miner(b,pose,t+phase,traits,detail)
 }

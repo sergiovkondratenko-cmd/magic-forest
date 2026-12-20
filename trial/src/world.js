@@ -51,6 +51,8 @@ export function makeWorld(scene,settings,render=true){
     what==='land'&&name==='underground'||what==='homes'&&['rabbit','mole','molehills','cabin'].includes(name)||name==='plants'&&['land','homes','bridges'].includes(what)
   for(const name of Object.keys(systems))if(use(name))remove(name)
   if(render&&use('ground'))make('ground',buildGround)
+  if(render&&what==='unit')systems.ground.api.updateBed(ctx.base)
+  ctx.bedAt=systems.ground?.api.bedAt
   if(use('land')){
    const land=make('land',buildLandforms)
    Object.assign(ctx,{surface:land.surface,access:land.access??[],climb:land.climb})
@@ -68,7 +70,6 @@ export function makeWorld(scene,settings,render=true){
   if(use('molehills'))ctx.hatches=make('molehills',buildMolehills)
   if(use('bridges'))make('bridges',buildBridges)
   if(use('plants'))make('plants',buildPlants)
-  if(render&&what==='unit')systems.ground.api.updateBed(ctx.base)
   if(use('aquatic'))ctx.waterlife=make('aquatic',c=>buildAquatic({...c,bedAt:systems.ground?.api.bedAt}))
   if(render)systems.ground.api.redraw(Object.values(systems))
  }

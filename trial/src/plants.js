@@ -1,4 +1,8 @@
+import {saffron,saffronSkin} from './mycelium.js'
+import {sedge,boletus,boleteMaterial} from './real/understory.js'
+import {groundcover,doorstepGap} from './groundcover.js'
 import {meadowPaths} from './meadow.js'
+import {wildflower,flowerMaterial} from './wildflowers.js'
 // Botanical models are constructed once per species and detail tier. All trees have
 // real volumes; even the silhouettes at high altitude are solid meshes.
 import * as THREE from 'three';
@@ -11,9 +15,9 @@ const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
 const radial = (r,y,a) => V(r*Math.cos(a), y, r*Math.sin(a));
 const col = (c,k=1) => new THREE.Color(c).multiplyScalar(k);
 
-function specimen(species, tier, rng) {
+function specimen(species, tier, rng, compact) {
   const P=[], C=[], N=[],G=[];
-  if(speciesList.includes(species)||['bush','berry'].includes(species))return arbor(species,tier,rng);
+  if(speciesList.includes(species)||['bush','berry'].includes(species))return arbor(species,tier,rng,compact);
   const textured=['snag','stump'].includes(species);
   const near=tier===0, mid=tier===1, far=tier===2;
   const R = (a,b)=> a+(b-a)*rng();
@@ -203,12 +207,12 @@ function specimen(species, tier, rng) {
       }
     }
   } else if(species==='grass') {
-    for(let i=0;i<(near?10:5);i++){
-      const a=i*2.4;
-      const p=radial(rng()*1.7,-.26,a);
-      const q=p.clone().add(radial(R(.46,1.58),R(.79,2.1),a));
-      tri(p,p.clone().add(radial(.34,0,a+Math.PI/2)),q,i%3===0?'#acc24c':'#76952e');
-    }
+    // Keep the established, taller tussocks between the fine ground covers.
+    return sedge(R,near?1:2).scale(7.3,8.1,7.3);
+  } else if(species==='capSaffron'&&near){
+    return saffron(compact);
+  } else if(species==='capBolete'&&near){
+    return boletus(R,0).scale(3.69,5.34,3.69);
   } else if(species==='needles'){
     // Sprays of fallen needles push out of the textured mat near the caps.
     for(let i=0;i<(near?33:9);i++){
@@ -254,30 +258,7 @@ function specimen(species, tier, rng) {
       }
     }
   } else {
-    const center=V(.26,1.84,0);
-    const tint={poppy:'#ff4628',sun:'#ffcd20',blue:'#5067fc',cream:'#fff9de'}[species];
-    if(near) {
-      limb(V(0,-.31,0),center,.056,.041,'#558326',3);
-      leaf(V(0,.4,0),.7,.86,.36,.25,'#639634');
-      leaf(V(0,.73,0),3,.72,.29,.22,'#74972c');
-      const n=species==='poppy'?5:species==='blue'?6:8;
-      for(let i=0;i<n;i++) {
-        const a=i*tau/n;
-        const h=Math.cos(a)*.19;
-        const p=center.clone().add(radial(.39,h,a));
-        const q=center.clone().add(radial(.58,h*1.38+.07,a));
-        const side=radial(n===5?.32:.20,.03,a+Math.PI*.5);
-        const b=p.clone().add(side),e=p.clone().sub(side);
-        tri(center,b,p,tint,1.05);tri(center,p,e,tint);
-        tri(b,q,p,tint,1.15);tri(e,p,q,tint,1.07);
-      }
-      lobe(center,.18,.14,.18,species==='sun'?'#bc4d1a':species==='poppy'?'#692c29':'#ffc429',5);
-    } else {
-      const centerV=center.clone().add(V(0,.16));
-      for(let i=0;i<4;i++)tri(center.clone().add(radial(.73,0,i*tau/4)),centerV,
-         center.clone().add(radial(.73,0,(i+1)*tau/4)),tint);
-      if(mid)tri(V(-.1,-.2,0),V(.1,-.2,0),center,'#669236');
-    }
+    return wildflower(species,tier,rng,compact);
   }
   return done();
 
@@ -310,6 +291,8 @@ export function buildPlants(c) {
       const pitch=Math.atan(c.relief*c.layers.hill[0].properties.height/hr);
       transform.rotation.set(pitch,Math.atan2(x-hx,hy-y),0,'YXZ');
     }else transform.rotation.set(0,rand()*tau,0,'YXZ');
+    // Leave the animated doorstep free of the taller atlas grasses, too.
+    if(type==='grass'&&(doorstepGap(c,x,y)<1.6||c.within(x,y,'village')))return;
     transform.scale.set(s,stretch*s,s);
     transform.updateMatrix();
     const r=canopies.includes(type)?s*stretch*(type==='fir'||type==='pine'?63:orchardTypes.includes(type)?32:55):s*stretch*(type==='reeds'?12:type==='snag'?34:type==='sapling'?13:7);
@@ -680,20 +663,33 @@ export function buildPlants(c) {
   const woodMaterial=woodlandMaterial(c.rng(2816));
   const draws=[],perches=[];
   const compact=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
+  const floor=groundcover(c,compact);
+  const capMaterial=boleteMaterial(),milkSkin=saffronSkin();
+  const petals=flowerMaterial();
+  const compileCap=capMaterial.onBeforeCompile;
+  capMaterial.onBeforeCompile=shader=>{
+    compileCap(shader);
+    // Its procedural grain is measured in metres, while the template
+    // retains this atlas's cap breadth and stem height.
+    shader.vertexShader=shader.vertexShader.replace('localP=position;', 'localP=position/vec3(3.69,5.34,3.69);');
+  };
   for(const [type,plants] of batches){
     const tree=canopies.includes(type);
     const ranges=tree?[orchardTypes.includes(type)?47:compact?49:73,compact?167:246,Infinity]:
       type==='berry'||type==='bush'?[33,157]:
       type==='sapling'||type==='coppice'?[86,330]:type==='snag'?[86,530]:type==='fallen'?[65,120]:
       type==='grass'?[35,93]:type==='reeds'?[38,114,910]:
-      type==='needles'?[10,21]:type.startsWith('cap')?[14,72]:
-      type==='stump'?[55,510]:['sun','poppy','blue','cream'].includes(type)?[24,126,720]:[72,225];
+      type==='needles'?[10,21]:type==='capSaffron'?[compact?6:8,72]:type==='capBolete'?[compact?8:11,72]:type.startsWith('cap')?[14,72]:
+      type==='stump'?[55,510]:['sun','poppy','blue','cream'].includes(type)?[compact?11:14,compact?52:72,720]:[72,225];
     const lod=ranges.map((_,tier)=>{
-      const geometry=specimen(type,tier,c.rng(type.charCodeAt(0)*764+type.length*73));
-      const mesh=new THREE.InstancedMesh(geometry,geometry.attributes.growth?woodMaterial:material,plants.length);
+      const geometry=specimen(type,tier,c.rng(type.charCodeAt(0)*764+type.length*73),compact);
+      const skin=type==='capSaffron'&&!tier?milkSkin:geometry.attributes.venation?petals:
+        geometry.attributes.growth?woodMaterial:type==='capBolete'&&!tier?capMaterial:material;
+      const mesh=new THREE.InstancedMesh(geometry,skin,plants.length);
       mesh.frustumCulled=false;
       mesh.count=0;
       mesh.name=type+' '+tier;
+      if(geometry.attributes.growth&&woodMaterial.userData.depth)mesh.customDepthMaterial=woodMaterial.userData.depth;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.setColorAt(0,new THREE.Color());
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -732,6 +728,7 @@ export function buildPlants(c) {
   }
   function update(camera,t=0) {
     birds.update(camera,t)
+    floor(camera,t);
     if(woodMaterial.userData.time)woodMaterial.userData.time.value=t;
     const far=c.group.parent?.fog?.far??4000;
     if(pos.distanceToSquared(camera.position)<9&&quat.angleTo(camera.quaternion)<.075&&
@@ -765,6 +762,26 @@ export function buildPlants(c) {
       }
     }
   }
+  const colony=batches.get('capSaffron')
+  const land=c.group.parent?.getObjectByName('land')
+  land?.traverse(o=>o.material?.userData?.pineContacts?.(colony))
+  // Frame a large cap beside the inspection point. Re-evaluate
+  // after changing density, relief or size, since stems reject nearby caps.
+  const milkTarget=new THREE.Vector3()
+  let score=Infinity
+  for(const {m} of colony){
+    const x=m.elements[12],h=m.elements[13],z=m.elements[14]
+    const distance=(x-hx-25.72)**2+(z+hy)**2
+    const rank=distance-.31*m.elements[5]
+    if(rank<score){
+      score=rank
+      milkTarget.set(x,h+.34*m.elements[5],z)
+    }
+  }
+  const reach=Math.max(.79,c.scale(19))
+  const eye=milkTarget.clone().add(V(1.04,.72,.82).multiplyScalar(reach))
+  const milkDistance=eye.distanceTo(milkTarget)
+  const milkView=[eye.x,-eye.z,milkTarget.x,-milkTarget.z,Math.asin((milkTarget.y-eye.y)/milkDistance),eye.y]
   const botany=Object.fromEntries(Array.from(batches,([name,items])=>[name,items.length]));
-  return {update,paths:meadowPaths(batches),botany,trunks,birdView:birds.birdView,forestNestView:birds.forestNestView,reedNestView:birds.reedNestView,birdNests:birds.nests,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
+  return {update,milkView,milkDistance,paths:meadowPaths(batches),botany,trunks,birdView:birds.birdView,forestNestView:birds.forestNestView,reedNestView:birds.reedNestView,birdNests:birds.nests,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
 }

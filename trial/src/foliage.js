@@ -1,146 +1,139 @@
-// Fine bark, leaf veins and pine sprays are generated locally. The three
-// repeating patterns modulate colour on solid botanical meshes. No billboards.
+// Both scenes share the bark relief and all four leaf shapes. Sprays are
+// fastened to boughs in 3D. No camera-aligned geometry or transparent sorting.
 import * as T from 'three'
+import {bark,silverBirch,leafAtlas} from './real/trees.js'
 
-function weave(kind,random){
-  const canvas=document.createElement('canvas'),w=512
-  canvas.width=canvas.height=w
-  const g=canvas.getContext('2d')
+// Scots pine shoots and hanging spruce tips. Thin needles are grouped in
+// overlapping fans so their coverage survives several levels of mipmapping.
+function evergreen(random){
+  const el=document.createElement('canvas')
+  el.width=el.height=768
+  const g=el.getContext('2d',{willReadFrequently:true})
   const R=(a,b)=>a+(b-a)*random()
-  const gray=g=>`rgb(${g},${g},${g})`
-  g.fillStyle=kind==='wood'?'#777':'#232323'
-  g.fillRect(0,0,w,w)
-  // Repeat only the strokes that can cross a seam.
-  function stamp(x,y,r,paint){
-    const left=x+r>w?-w:0, right=x<r?w:0
-    const top=y+r>w?-w:0, bottom=y<r?w:0
-    for(let i=left;i<=right;i+=w)for(let j=top;j<=bottom;j+=w)paint(x+i,y+j)
+  function line(x,y,u,v,width,tone){
+    g.strokeStyle=tone;g.lineWidth=width
+    g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()
   }
-  if(kind==='wood'){
-    // Long tapering plates of bark, with a shadow in each fissure and a
-    // narrow, sunlit edge on just one side. Small scales overlie larger ones.
-    for(let i=0;i<5300;i++){
-      const k=i<270?1:i<1450?.44:.16
-      const x=R(0,w),y=R(0,w),length=R(27,144)*k,a=R(1.8,17)*k
-      const bend=R(-.11,.11)*length,split=R(-.04,.04)*length
-      const tone=R(63,188),wear=.72*k+.22
-      stamp(x,y,length,(u,v)=>{
-        g.globalAlpha=wear
-        g.beginPath();g.moveTo(u,v)
-        g.lineTo(u+bend,v+length*.27)
-        g.lineTo(u+split,v+length*.67)
-        g.lineTo(u-bend*.75,v+length)
-        g.lineJoin='round'
-        g.strokeStyle='#251f1a';g.lineWidth=a+2.8*k;g.stroke()
-        g.strokeStyle=gray(tone+40);g.lineWidth=a+1.2*k;g.stroke()
-        g.strokeStyle=gray(tone);g.lineWidth=a;g.stroke()
-      })
-    }
-  }else{
-    const pine=kind==='pine'
-    // Draw sprays of actual individual leaves over deeper shaded layers.
-    // The darkest gaps are clipped near the viewer for an open silhouette.
-    for(let i=0;i<(pine?455:710);i++){
-      const x=R(0,w),y=R(0,w),ang=R(-3.14,3.14),t=R(.65,1.28)
-      const tone=R(76,209)
-      stamp(x,y,58,(u,v)=>{
-        g.save();g.translate(u,v);g.rotate(ang);g.scale(t,t)
-        g.strokeStyle='#493b2a';g.lineWidth=1.35
-        g.beginPath();g.moveTo(-20,0);g.lineTo(19,0);g.stroke()
-        if(pine){
-          for(let j=0;j<34;j++){
-            const d=j-17,sgn=j%2?1:-1
-            g.lineWidth=1.22
-            g.strokeStyle=gray(tone+(j*23)%67-28)
-            g.beginPath();g.moveTo(d,-1)
-            g.lineTo(d+8+Math.sin(j*7)*3,sgn*((j*17)%9+9));g.stroke()
-          }
-        }else{
-          for(let j=0;j<6;j++){
-            const sgn=j%2?1:-1
-            g.save();g.translate((j-3)*5.5,0);g.rotate(sgn*(.77+.18*Math.sin(j)))
-            const len=j<3?15:11
-            g.fillStyle=gray(tone-42+j*8)
-            g.beginPath();g.moveTo(0,0)
-            g.quadraticCurveTo(len*.54,len*.66,len,0)
-            g.quadraticCurveTo(len*.54,-len*.66,0,0)
-            g.fill()
-            g.fillStyle=gray(tone+21+j*5)
-            g.beginPath();g.moveTo(0,0)
-            g.quadraticCurveTo(len*.54,-len*.66,len,0);g.fill()
-            g.restore()
-          }
+  for(let k=0;k<4;k++){
+    const pine=k<2
+    g.save()
+    g.translate(192+384*(k%2),384*(k>>1)+381)
+    g.beginPath();g.rect(-190,-379,380,380);g.clip()
+    const bend=R(-.095,.095)
+    for(let i=0;i<27;i++){
+      const t=i/27,s=i%2?1:-1,x=330*t*bend,y=-330*t
+      line(x,y,x+13*bend,y-13,5-4*t,'#836540')
+      if(i<2)continue
+      g.save();g.translate(x,y);g.rotate(s*R(.76,1.32)*(1-.53*t*t))
+      const len=(1-t*t*.84)*R(119,177)
+      line(0,0,0,-len,2.7,'#665127')
+      for(let j=0;j<8;j++){
+        const q=(j+1)*.125
+        g.save();g.translate(0,-q*len);g.rotate((j%2?1:-1)*R(.47,1))
+        const h=(1.5-q)*R(16,51)+8,col=R(.69,1.16)*(.94+.17*t)
+        line(0,0,0,-h,2,'#505532')
+        for(let p=0;p<18;p++){
+          const f=p/18,u=pine?Math.max(f,.66):f
+          const a=R(.35,1.32)*(p%2?1:-1),r=(pine?R(14,31):R(6,13))
+          const c=col*(.78+.29*f)*R(.73,1.18)
+          line(0,-h*u,r*Math.sin(a),-h*u-r*Math.cos(a),R(1.5,2.8),
+            `rgb(${c*103},${c*151},${c*83})`)
         }
         g.restore()
-      })
+      }
+      g.restore()
     }
+    g.restore()
   }
-  const texture=new T.CanvasTexture(canvas)
-  texture.wrapS=texture.wrapT=T.RepeatWrapping
-  texture.anisotropy=2
-  return texture
+  const map=new T.CanvasTexture(el)
+  map.colorSpace=T.SRGBColorSpace
+  map.anisotropy=2
+  return map
 }
 
 export function woodlandMaterial(random){
   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
   if(typeof document==='undefined')return material
-  const bark=weave('wood',random),leaves=weave('leaf',random),pine=weave('pine',random)
-  material.addEventListener('dispose',()=>{bark.dispose();leaves.dispose();pine.dispose()})
-  // Displace only the exposed canopy. Per-instance phase makes adjacent
-  // branches move in a passing gust, without altering trunk collisions.
+  const trunk=bark(),birch=silverBirch(trunk)
+  const textures={wood:trunk.map,silver:birch.map,relief:trunk.normalMap,sprays:leafAtlas(true),
+    needles:evergreen(random),lamina:leafAtlas(false)}
+  trunk.dispose();birch.dispose()
+  const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide})
+  material.userData.depth=depth
+  material.addEventListener('dispose',()=>{
+    for(const texture of Object.values(textures))texture.dispose()
+    depth.dispose()
+  })
   const clock={value:0}
   material.userData.time=clock
-  material.onBeforeCompile=s=>{
-    s.uniforms.barkWeave={value:bark}
-    s.uniforms.leafWeave={value:leaves}
-    s.uniforms.pineWeave={value:pine}
-    s.uniforms.groveTime=clock
-    s.vertexShader='attribute vec3 growth; varying vec3 vGrowth; varying float vAltitude; uniform float groveTime;\n'+s.vertexShader.replace(
+  // Alpha cutouts also apply to the static shadow pass. Filtering partially
+  // covers pixels on a distant branch, so reduce the threshold as it shrinks.
+  function canopy(shader){
+    for(const [key,value] of Object.entries(textures))shader.uniforms[key]={value}
+    shader.uniforms.groveTime=clock
+    shader.vertexShader='attribute vec3 growth; varying vec3 vGrowth; varying float vAltitude; uniform float groveTime;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>',`#include <begin_vertex>
       vGrowth=growth; vAltitude=position.y;
-      if(growth.z>1.5&&growth.z<3.5) {
+      if((growth.z>1.5&&growth.z<3.5)||growth.z>5.5) {
         vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
         float motion=sin(.045*p.x+.021*p.z-groveTime*1.18);
         float sway=motion+.31*sin(.16*p.z+.27*p.y-groveTime*2.36);
-        transformed.xz+=vec2(.27,.15)*sway*min(1.,position.y*.043);
+        float flutter=sin(dot(p,vec3(.63,.28,.84))+groveTime*2.03);
+        transformed.xz+=vec2(.18,.08)*sway*min(1.,position.y*.043);
+        transformed.y+=.065*flutter*smoothstep(.0,.49,fract(2.*growth.y));
+      }`)
+    shader.fragmentShader=`
+      varying vec3 vGrowth; varying float vAltitude;
+      uniform sampler2D wood,silver,relief,sprays,needles,lamina;
+      vec3 shoot(float tag,vec2 uv){
+        vec4 texel=tag>5.5?texture2D(lamina,uv):(tag>2.5?texture2D(needles,uv):texture2D(sprays,uv));
+        float coarse=smoothstep(.006,.046,max(fwidth(uv.x),fwidth(uv.y)));
+        if(texel.a<mix(tag>5.5?.43:.31,.14,coarse))discard;
+        return texel.rgb/mix(1.,max(.4,texel.a),.79);
       }
-      `)
-    s.fragmentShader='varying vec3 vGrowth; varying float vAltitude; uniform sampler2D barkWeave,leafWeave,pineWeave;\n'+s.fragmentShader.replace(
-      '#include <color_fragment>',`#include <color_fragment>
+    `+shader.fragmentShader
+  }
+  depth.onBeforeCompile=s=>{
+    canopy(s)
+    s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>',`
+      if((vGrowth.z>1.5&&vGrowth.z<3.5)||vGrowth.z>5.5)shoot(vGrowth.z,vGrowth.xy);`)
+  }
+  material.onBeforeCompile=s=>{
+    canopy(s)
+    s.fragmentShader=s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       float tag=vGrowth.z;
-      if(tag>.5){
-        vec2 st=vGrowth.xy;
-        if(tag>4.5) {
-          // Fine bloom on dark plums and highlights on waxy apples.
-          float sheen=max(0.,dot(normalize(vNormal),normalize(vec3(-.46,.62,.71))));
-          float l=texture2D(barkWeave,st*2.).r;
-          diffuseColor.rgb*=.87+.27*l;
-          diffuseColor.rgb+=.46*pow(sheen,39.)+.046*pow(sheen,5.);
-        }else if(tag<1.5||tag>3.5){
-          float b=texture2D(barkWeave,st).r;
-          float moss=(1.-smoothstep(.0,3.2,vAltitude))*(1.-smoothstep(.26,.54,b));
-          vec3 wood=diffuseColor.rgb*(.21+1.78*b);
-          if(tag>3.5){
-            float fissure=texture2D(barkWeave,st.yx*vec2(2.3,.52)).r;
-            float lilac=smoothstep(.15,.28,fissure+.18*(b-.5));
-            wood=diffuseColor.rgb*(.052+.94*lilac)*(.68+.57*b);
-          }
-          diffuseColor.rgb=mix(wood,vec3(.084,.116,.032)*(.81+b),moss*.8);
-        }else{
-          float v=tag>2.5?texture2D(pineWeave,st).r:texture2D(leafWeave,st).r;
-          // A second, coarser layer gives ragged sunlit silhouettes at
-          // flight distance even once small leaves have been mip-filtered.
-          float cluster=texture2D(leafWeave,st*.246).r;
-          float facing=abs(dot(normalize(vNormal),normalize(vViewPosition)));
-          float nearView=1.-smoothstep(60.,255.,vViewPosition.z);
-          float fray=1.-smoothstep(110.,840.,vViewPosition.z)*.53;
-          if(v+.24*cluster<.325+.046*nearView+fray*(.352-.43*facing))discard;
-          vec3 shade=vec3(.20,.31,.27);
-          vec3 sunlit=vec3(2.32,1.98,1.46);
-          diffuseColor.rgb*=mix(shade,sunlit,v)*(.64+.89*cluster);
-        }
+      vec2 st=vGrowth.xy;
+      bool barkSurface=abs(tag-1.)<.4||abs(tag-4.)<.4;
+      bool green=(tag>1.5&&tag<3.5)||tag>5.5;
+      if(green)diffuseColor.rgb*=shoot(tag,st);
+      else if(barkSurface){
+        vec3 plate=texture2D(wood,st).rgb;
+        float moss=(1.-smoothstep(.0,4.9,vAltitude))*(1.-smoothstep(.14,.36,plate.r));
+        vec3 grain=tag>3.5?texture2D(silver,st).rgb*1.26:plate*vec3(4.1,5.1,6.1);
+        diffuseColor.rgb=mix(diffuseColor.rgb*grain,vec3(.062,.104,.023)*(.58+plate.r*3.),moss*.78);
+      }else if(tag>4.5){
+        float sheen=max(0.,dot(normalize(vNormal),normalize(vec3(-.46,.62,.71))));
+        diffuseColor.rgb*=.91+.37*texture2D(wood,st*2.).r;
+        diffuseColor.rgb+=.46*pow(sheen,39.)+.046*pow(sheen,5.);
       }
-      `)
+    `).replace('#include <normal_fragment_maps>',`
+      if(barkSurface){
+        vec3 ribs=texture2D(relief,st).rgb*2.-1.;
+        vec3 a=cross(dFdy(-vViewPosition),normal),b=cross(normal,dFdx(-vViewPosition));
+        vec2 u=dFdx(st),v=dFdy(st);
+        vec3 t=a*u.x+b*v.x,q=a*u.y+b*v.y;
+        float scale=inversesqrt(max(1.e-15,max(dot(t,t),dot(q,q))));
+        normal=normalize(normal+scale*(t*ribs.x+q*ribs.y)*(tag>3.5?.31:.94));
+      }
+    `).replace('#include <lights_fragment_end>',`
+      #include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        if(green){
+          float through=max(0.,-dot(directionalLights[0].direction,normal));
+          reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.14,.12,.067)*directionalLights[0].color*through;
+        }
+      #endif
+    `)
   }
   return material
 }

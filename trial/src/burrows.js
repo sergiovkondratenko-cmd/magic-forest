@@ -3,7 +3,8 @@
 // Coordinates local to each dwelling use +Z towards the viewer (map south).
 import * as T from 'three'
 import {denGrain} from './den-grain.js'
-import {buildHedgehog,buildKits,buildMoleAnimal} from './den-animals.js'
+import {forestGuest} from './hedgehog-visit.js'
+import {buildKits,buildMoleAnimal} from './den-animals.js'
 import {buildRabbitHome} from "./rabbit-home.js"
 
 const {PI,cos,sin,pow,hypot,min,max,sqrt,abs}=Math, tau=2*PI
@@ -172,61 +173,8 @@ export function buildBurrows(c,views,draw){
       const t=shell(.54,q+.23)
       branch('#825224',crotch,t,.32*s)
     }
-    // An unbroken bank encloses the dwelling, with the shrub rooted in a
-    // crown of humus above it. Flatten just the small face carrying the door.
-    const earth=patch(c,'Землянка Ежа / земляной холм',a,b,base)
-    const loam=['#6e4929','#775235','#62422a','#875531'].map(color)
     const sod=['#608033','#718237','#566c29','#5d782d'].map(color)
-    const mound=(q,t)=>{
-      const profile=sin(t*PI*.5)
-      const w=(1+.045*sin(7*q+t*2)+.024*cos(q*13)+.018*sin(21*q))*cos(t*PI*.5)
-      const u=(12.2*ds+2.3*s)*w*sin(q)
-      const z=min(.23*ds+.24*max(0,abs(u)-1.7*ds),
-        -span*.65+(span*.65+5.35*ds)*w*cos(q))
-      const top=9.85*ds+.55*s*cos(3*q)*w
-      const floor=c.base(a+u,b-z)-base
-      return [u,mix(floor-1.35,top,profile),z]
-    }
-    let ring
-    for(let j=0;j<=36;j++){
-      const t=j/36
-      const band=Array.from({length:92},(_,i)=>{
-        const q=tau*i/92
-        const cover=(cos(q)>.94?.52:.32)+.054*sin(5*q)+.027*sin(14*q)
-        return earth.point(mound(q,t),pick(t>cover?sod:loam),(.49+.76*t)*R(.76,1.17))
-      })
-      if(ring)earth.band(ring,band)
-      ring=band
-    }
-    earth.finish()
-    for(let i=0;i<470;i++){
-      const q=i*2.39996,t=R(cos(q)>.94?.52:.29,.82)
-      const [u,e,v]=mound(q,t)
-      const A=[a+u-x,base-h+e,span+v]
-      const k=R(.38,.91)*ds
-      leaf(foliage,A,[A[0]+k*sin(q),A[1]-.44*k,A[2]+k*cos(q)],k*.23,q,pick(sod),.36*k,R(.62,1.11))
-    }
     c.block(a,b+span*.45,9.24*ds)
-    // Thin roots run through the visible cut at the front of the bank.
-    // A fringe of low shoots breaks the exposed line of soil at the step.
-    for(const side of [-1,1])for(let j=0;j<9;j++){
-      const u=side*(2.49*ds+j*1.18*s),v=.25*ds+.26*max(0,abs(u)-1.8*ds)
-      const z=span+v,k=j/8
-      const stem=[a-x+u,base-h+(6.4-2.72*k)*ds,z-.22*ds]
-      const bend=[stem[0]+side*.46*ds,base-h+(4.1-2.11*k)*ds,z+.21*ds]
-      const knee=[bend[0]+side*.74*s,base-h+(.96-.59*k)*ds,z+.28*ds]
-      const foot=[knee[0]+.51*side*s,c.base(knee[0]+x,y-z)-h-1.02,z+1.45*s]
-      branch(pick(timber),stem,bend,.19*s)
-      branch(pick(timber),bend,knee,.136*s)
-      branch(pick(timber),knee,foot,.093*s)
-      for(let i=0;i<38;i++){
-        const l=R(.54,1.26)*ds,d=R(-1,1)
-        const A=[stem[0]+d*s,stem[1]+R(-.83,.45)*s,stem[2]+R(.05,.34)*s]
-        leaf(foliage,A,[A[0]+d*l,A[1]-R(.91,1.86)*l,A[2]+l],.36*l,d,pick(leafTones),.17*l,R(.66,1.12))
-        const C=[knee[0]+d*s,foot[1]+.86,foot[2]+d*.66]
-        leaf(foliage,C,[C[0]+d*.34*l,C[1]+R(.37,1.27)*l,C[2]+.52*l],.133*l,d,pick(sod),.282*l,R(.76,1.19))
-      }
-    }
     // Pairs and triplets in split green involucres, along the lower sprays
     // of the hazel. Tiny fruits share the leaf batch and stay out of the BVH.
     function nuts(A,B,i){
@@ -259,8 +207,6 @@ export function buildBurrows(c,views,draw){
       const A=[a-x+u*s,base-h+(8.26-.29*abs(u))*ds,span+1.44*s]
       nuts(A,[A[0]+.35*s,A[1]-2.12*s,A[2]+1.25*s],u)
     }
-    locate(a,b,base,ds)
-    wicket(.5,3.82,4.63)
     for(let i=0;i<34;i++){
       const q=R(-1.34,1.34), u=5.51*sin(q),v=4.1+3*cos(q)
       const start=[a-x+u*ds,base-h+v*ds,span+1.13*ds]
@@ -269,15 +215,14 @@ export function buildBurrows(c,views,draw){
     shoots(foliage,x,y,h,radius*1.1,72)
     foliage.finish()
     c.block(x,y,11*s)
-    c.block(a,b,4.1*ds)
+    c.block(a,b,2.64*ds)
     c.shadow(x,y,19*s,span*1.19)
     c.shadow(a,b,8.6*ds)
-    const hx=a+5.18*ds,hy=b-6.54*ds
-    actors.push(buildHedgehog(c,hx,hy,c.base(hx,hy),ds))
-    c.block(hx,hy,.99*ds)
-    c.shadow(hx,hy,1.85*ds)
     aim(1,a-4.5*s,b-33*s,a,b+10,base+8.6*s)
-    aim(2,a+3.2*ds,b-15.9*ds,a+1.5*ds,b,base+2.57*ds)
+    const visitor=forestGuest(c,a,b,ds)
+    actors.push(visitor.update)
+    Object.defineProperty(views,'visitor',{value:visitor})
+    views[2]=visitor.view
   }
 
   // Pages 3 and 4. Flaring roots, recessed doorway and grain on the cut.

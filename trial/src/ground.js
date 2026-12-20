@@ -1,4 +1,5 @@
-import {grassPhoto} from './photos.js'
+import {grassPhoto,slatePhoto} from './photos.js'
+import {reflectingBanks} from './bank-reflection.js'
 import * as T from 'three'
 import Delaunator from 'delaunator'
 import {W,H,X0,Y0,shore,layers,rng,smooth} from './geo.js'
@@ -15,22 +16,22 @@ function paintTerrain(){
  const scale=matchMedia('(pointer:coarse)').matches?1.15:1.5
  const ctx=canvas(width*scale,height*scale),r=rng(945)
  ctx.setTransform(scale,0,0,-scale,-X0*scale,H*scale)
- ctx.fillStyle='#89ae59';ctx.fillRect(X0,Y0,width,height)
+ ctx.fillStyle='#7e904e';ctx.fillRect(X0,Y0,width,height)
  const draw=points=>{ctx.beginPath();for(const p of points)ctx.lineTo(...p)}
- for(const [layer,col] of Object.entries({clearing:'#b6c769',rock:'#757a60',meadow:'#abd052',orchard:'#82b74f',reeds:'#879c49',sand:'#f9dc99',village:'#c7c279',water:'#d1be87',ford:'#eee0b3'})){
+ for(const [layer,col] of Object.entries({clearing:'#9eaa61',rock:'#817968',meadow:'#93ae55',orchard:'#708f46',reeds:'#718341',sand:'#e4cb9b',village:'#afa366',water:'#9a8b64',ford:'#cab187'})){
   for(const f of layers[layer]){
    draw(f.geometry.coordinates[0]);ctx.fillStyle=col;ctx.fill()
   }
  }
  ctx.lineCap='round';ctx.lineJoin='round'
  draw(layers.water.find(f=>f.properties.link==='3').geometry.coordinates[0])
- for(const [w,color] of [[20,'#b9bd63'],[16,'#d9be70'],[11,'#e7cc80'],[4,'#fae19c']]){
+ for(const [w,color] of [[20,'#9d9f59'],[16,'#baad73'],[11,'#c5b37c'],[4,'#ccbc8b']]){
   ctx.lineWidth=w;ctx.strokeStyle=color;ctx.stroke()
  }
  for(const f of [...layers.road,...layers.gorge]){
   const w=f.properties.symbol_width
   const path=f.geometry.coordinates;draw(path)
-  const worn=w<10?[[1.5,'#98954577'],[1,'#c9a463'],[.65,'#e4ba79']]:[[1.12,'#a89857'],[1,'#dca960'],[.84,'#e7bb7a'],[.60,'#f0c88b']]
+  const worn=w<10?[[1.7,'#90834f55'],[1.17,'#a98856'],[.69,'#c7a373']]:[[1.28,'#94804975'],[1.05,'#b58c58'],[.88,'#cca272'],[.66,'#d2b185']]
   for(const [scale,color] of worn){
    ctx.lineWidth=w*scale;ctx.strokeStyle=color;ctx.stroke()
   }
@@ -181,7 +182,7 @@ function makeGround(c,map,ao,time){
  for(let i=0;i<tri.length;i+=3){let a=tri[i];tri[i]=tri[i+1];tri[i+1]=a}
  geo.setIndex(new T.BufferAttribute(tri,1));geo.setAttribute('position',new T.Float32BufferAttribute(pos,3))
  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.computeVertexNormals()
- const material=new T.MeshLambertMaterial({map,side:T.DoubleSide})
+ const material=new T.MeshStandardMaterial({map,side:T.DoubleSide,roughness:.94})
  const soil=fieldTexture()
  material.addEventListener('dispose',()=>soil.dispose())
  material.onBeforeCompile=s=>{
@@ -189,40 +190,71 @@ function makeGround(c,map,ao,time){
   s.uniforms.ripples=time
   s.uniforms.soil={value:soil}
   s.uniforms.grassTile={value:grassPhoto}
+  s.uniforms.stoneTile={value:slatePhoto}
   s.vertexShader='varying float elevation;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nelevation=position.y;')
-  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D soil; uniform sampler2D grassTile; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D soil; uniform sampler2D grassTile; uniform sampler2D stoneTile; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`
    vec2 p=vMapUv*${glPair(width,height)}+${glPair(X0,Y0)};
-   float grass=smoothstep(-.03,.13,diffuseColor.g-diffuseColor.r);
-   // Vertical lake banks need a separate texture axis.
+   // Break the painted boundary of the trail with tufts and gravel at
+   // two physical scales, leaving the surveyed line itself untouched.
    vec2 grainUV=p+vec2(.24,.78)*elevation;
-   vec3 grain=texture2D(soil,grainUV/17.).rgb-.5;
-   vec3 scatter=texture2D(soil,mat2(.66,-.75,.75,.66)*p/41.).rgb-.5;
-   float litter=grass*(grain.r*.8+scatter.r*.45);
-   float earth=(1.-grass)*(grain.g*.92+scatter.g*.51+grain.b*.17);
-   diffuseColor.rgb*=1.+(litter+earth)*(1.-smoothstep(20.,145.,vViewPosition.z));
-   vec2 turf=grainUV/13.8+scatter.xy*.028;
-   vec3 moss=texture2D(grassTile,turf).rgb;
-   vec3 pasture=texture2D(grassTile,mat2(.6,.8,-.8,.6)*p/24.0).rgb;
-   float damp=smoothstep(.2,2.8,elevation);
-   float rich=grass*damp*(.65+.35*smoothstep(-.2,.13,scatter.b));
-   vec3 leafbed=mix(moss,pasture,.26);
-   vec3 lightFalloff=clamp(leafbed*vec3(2.9,2.7,5.0),.13,2.15);
-   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*lightFalloff*.61+leafbed*.38,rich);
+   vec3 grain=texture2D(soil,grainUV/13.).rgb-.5;
+   vec3 scatter=texture2D(soil,mat2(.66,-.75,.75,.66)*p/38.).rgb-.5;
+   vec3 turf=texture2D(grassTile,grainUV/9.1+scatter.xy*.014).rgb;
+   vec3 pasture=texture2D(grassTile,mat2(.6,.8,-.8,.6)*p/23.7).rgb;
+   vec3 chip=texture2D(stoneTile,grainUV.yx/6.9).rgb;
+   float grit=dot(chip,vec3(.31,.54,.15));
+   float mulch=dot(turf,vec3(.44,.47,.09));
+   float dist=vViewPosition.z;
+   float close=1.-smoothstep(23.,164.,dist);
+   float noise=(grit-.19)*.72+(mulch-.17)*.64+scatter.r*.23;
+   vec3 pigment=texture2D(map,vMapUv+vec2(noise,.76*noise)/${glPair(width,height)}).rgb;
+   float grass=smoothstep(-.084,.074,pigment.g-pigment.r+.32*noise);
+   vec3 leafbed=mix(turf,pasture,.29);
+   vec3 meadow=mix(vec3(1.12,.72,.5)*mulch,leafbed*vec3(.82,.9,.73),
+    smoothstep(.06,.25,pasture.g+.5*noise));
+   vec3 trail=pigment*(.36+1.67*mulch+1.32*grit)+.14*chip;
+   vec3 field=mix(meadow*(.61+1.85*grit),pigment,.22);
+   vec3 soilColor=mix(trail,field,grass);
+   // Eroded banks reveal bands of rock beneath the turf, even when the
+   // hill is too far from the viewer to resolve individual grass blades.
+   vec3 slopeNormal=normalize(cross(dFdx(vec3(p.x,elevation,-p.y)),dFdy(vec3(p.x,elevation,-p.y))));
+   float slope=1.-abs(slopeNormal.y);
+   vec2 strata=vec2(dot(p,vec2(.84,.54)),elevation+.08*p.x-.11*p.y);
+   vec3 outcrop=texture2D(stoneTile,strata*vec2(.021,.038)).rgb;
+   vec3 scree=texture2D(grassTile,strata*.058+outcrop.rr*.18).rgb;
+   float bank=smoothstep(.115,.62,slope+.13*noise)*smoothstep(1.,5.,elevation);
+   vec3 exposed=mix(outcrop*vec3(1.16,.87,.62),scree*vec3(.72,.88,.47),smoothstep(.06,.27,scree.g+.17*scatter.r));
+   soilColor=mix(soilColor,exposed,bank*.87);
+   float wet=1.-smoothstep(.0,.74,elevation+.23*noise);
+   float grainTone=mix(grain.g*.88+scatter.g*.42,grain.r*.8+scatter.r*.44,grass);
+   diffuseColor.rgb*=soilColor*(1.+close*(grainTone*.52+grain.b*.085));
+   diffuseColor.rgb*=1.-.37*wet;
    vec4 tint=texture2D(ao,vMapUv);
    diffuseColor.rgb=mix(diffuseColor.rgb,tint.rgb,tint.a*.78);
+   float soilHeight=((.048*grit+.029*mulch+.005*grainTone)*close+.28*bank*outcrop.g)*(.32+.68*smoothstep(-4.,1.,elevation));
    if(elevation<0.){
-    vec3 gravel=texture2D(grassTile,grainUV/9.).rgb;
-    diffuseColor.rgb*=.58+vec3(.93,.84,.84)*(gravel.r+gravel.g);
-    float t=ripples*.68;
-    vec2 q=.88*p+sin(p.yx*.39+vec2(t,-t));
+    // At depth direct sunlight fades into broad, diffuse blue-green
+    // skylight. Wet specular speckles must not follow the camera.
+    vec3 silt=texture2D(stoneTile,grainUV/20.+scatter.xy*.08).rgb;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.156,.107)*(.52+1.5*silt.g+.42*grit),smoothstep(1.,19.,-elevation)*.87);
+    float t=ripples*.72;
+    vec2 q=.79*p+sin(p.yx*.39+vec2(t,-t));
     float lens=abs(sin(q.x+.6*sin(q.y+t))+sin(q.y-t+.7*cos(q.x*.47-t)));
-    float glints=(1.-smoothstep(.0,.21,lens))*exp(elevation*.064);
+    float glints=(1.-smoothstep(.0,.22,lens))*exp(elevation*.064);
     vec3 water=mix(vec3(.84,1.,.91),vec3(.14,.45,.58),smoothstep(.0,72.,-elevation));
-    diffuseColor.rgb*=water+vec3(.2,.30,.32)*glints;
+    diffuseColor.rgb*=water+vec3(.26,.37,.39)*glints;
    }
    float outside=length(p-clamp(p,${glPair(X0,Y0)},${glPair(W,H)}));
    float edgeFade=smoothstep(.0,115.,outside);
-   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.28,.43,.17),smoothstep(.0,5.,outside));
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.24,.095),smoothstep(.0,5.,outside));
+`).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+   // A surface-space gradient takes the same grain onto steep banks.
+   vec3 du=dFdx(-vViewPosition),dv=dFdy(-vViewPosition);
+   vec3 ru=cross(dv,normal),rv=cross(normal,du);
+   float det=dot(du,ru);
+   normal=normalize(normal-sign(det)*(ru*dFdx(soilHeight)+rv*dFdy(soilHeight))/max(abs(det),.00001));
+`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+   roughnessFactor=mix(.96,.63,wet*smoothstep(-7.,0.,elevation));
 `)
  }
  const compile=material.onBeforeCompile
@@ -264,12 +296,12 @@ function waves(){
  tex.needsUpdate=true
  return tex
 }
-function makeWater(c,time){
+function makeWater(c,time,banks){
  const waveMap=waves()
- const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{...c.group.parent.userData.outdoor,time,wind:{value:waveMap},fogColor:{value:c.fog.color},far:{value:c.fog.far}},
+ const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{...c.group.parent.userData.outdoor,time,banks:{value:banks.tex},wind:{value:waveMap},fogColor:{value:c.fog.color},far:{value:c.fog.far}},
  vertexShader:`varying vec3 v;varying float depth;
  void main(){v=position;depth=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform float time,far,light,dusk;uniform vec3 ray;uniform sampler2D wind;uniform vec3 fogColor;varying vec3 v;varying float depth;
+ fragmentShader:`uniform float time,far,light,dusk;uniform vec3 ray;uniform sampler2D wind,banks;uniform vec3 fogColor;varying vec3 v;varying float depth;
  void main(){
   vec2 p=v.xz;vec3 eye=normalize(cameraPosition-v);
   float d=distance(v,cameraPosition);
@@ -280,19 +312,43 @@ function makeWater(c,time){
   vec3 curl=texture2D(wind,(turn*q+current*1.25)/41.).rgb-.5;
   vec3 wave=texture2D(wind,(q+current*.87)/16.).rgb-.5;
   float fine=1.-smoothstep(52.,300.,d);
-  vec2 slope=.31*swell.rg+.42*curl.rg*turn+fine*.35*wave.rg;
+  vec2 slope=.21*swell.rg+.31*curl.rg*turn+fine*.18*wave.rg;
   vec3 normal=normalize(vec3(slope.x,1.,slope.y));
   vec3 reflected=reflect(-eye,normal);
   float facing=clamp(dot(normal,eye),.0,1.);
   float fresnel=.043+.927*pow(1.-facing,4.);
   vec3 sky=mix(vec3(.72,.84,.89),vec3(.068,.39,.74),smoothstep(.01,.64,reflected.y));
+  // March the reflected ray through the land and crown height atlas.
+  // The lower bound keeps arches and the gaps under leaves open.
+  float obscured=0.;
+  if(eye.y>0. && reflected.y<.95 && d<far){
+   vec3 path=vec3(reflected.x,max(.012,reflected.y),reflected.z);
+   float r=.9;
+   for(int j=0;j<21;j++){
+    vec3 probe=v+path*r;
+    vec2 uv=(probe.xz-${glPair(X0,-H)})/${glPair(width,height)};
+    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))break;
+    vec4 bank=texture2D(banks,uv);
+    vec2 interval=bank.rg*31.875;interval*=interval;
+    if(probe.y<interval.x && probe.y>interval.y){
+     float horizon=smoothstep(0.,min(1.+.07*r,9.),interval.x-probe.y);
+     vec3 hue=mix(vec3(.048,.116,.058),vec3(.22,.245,.112),smoothstep(.03,.33,bank.b));
+     hue=mix(hue,vec3(.205,.216,.235),smoothstep(.35,.6,bank.b));
+     hue=mix(hue,vec3(.22,.124,.059),smoothstep(.72,.95,bank.b));
+     obscured=horizon*(1.-smoothstep(.38*far,far,r+d))*(1.-smoothstep(.70,.95,reflected.y));
+     sky=mix(sky,hue*(.3+bank.a),obscured);
+     break;
+    }
+    r=r*1.227+1.7;
+   }
+  }
   // A shallow, greener edge near the bank, and darker water at depth.
   float edge=1.-smoothstep(.0,.53,depth);
-  vec3 col=mix(vec3(.022,.223,.326),vec3(.111,.49,.409),edge);
+  vec3 col=mix(vec3(.009,.115,.136),vec3(.12,.293,.185),edge);
   col*=1.+.12*swell.b+.11*curl.b+.035*wave.b;
-  col=mix(col,sky,fresnel*.86);
+  col=mix(col,sky*(.72+.14*facing),.11+fresnel*.85);
   float sun=max(.0,dot(reflected,ray));
-  float glitter=pow(sun,190.)*.26+pow(sun,1040.)*1.5;
+  float glitter=(pow(sun,190.)*.56+pow(sun,1040.)*3.6)*(1.-obscured);
   col*=mix(vec3(.046,.095,.19),vec3(1.),light);
   col+=dusk*fresnel*vec3(.76,.245,.055)*(.43+.51*sun);
   col+=mix(vec3(.39,.57,.93),vec3(1.,.91,.72),light)*glitter*(.25+.75*fine);
@@ -330,7 +386,8 @@ export function buildGround(c){
  const map=new T.CanvasTexture(paintTerrain());map.colorSpace=T.SRGBColorSpace;map.anisotropy=4
  const shadows=shadowCanvas(),time={value:0}
  makeGround(c,map,shadows.tex,time)
- const update=makeWater(c,time)
+ const banks=reflectingBanks(X0,Y0,width,height)
+ const update=makeWater(c,time,banks)
  const ground=c.group.children[0].geometry, pos=ground.attributes.position
 
  // The smooth analytic basin differs slightly from the triangles at steep
@@ -372,5 +429,5 @@ export function buildGround(c){
   pos.needsUpdate=water.needsUpdate=true;ground.computeVertexNormals()
   ground.computeBoundingSphere()
  }
- return {redraw:shadows.redraw,update,updateBed,bedAt,dispose:()=>shadows.tex.dispose()}
+ return {redraw(systems){shadows.redraw(systems);banks.draw(systems)},update,updateBed,bedAt,dispose(){shadows.tex.dispose();banks.tex.dispose()}}
 }

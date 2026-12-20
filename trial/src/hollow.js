@@ -66,8 +66,9 @@ export function buildHollow(c,spec){
  const hasStair=(a,r)=>r>inner&&a>entry&&a<turn-entry
  const stepCount=14,segments=96
  const map=grain(rand),oak='#b67042',honey='#e3a95b',edge='#753c26'
- const shell=new T.MeshStandardMaterial({map,color:'#eaa26b',roughness:.86,side:T.DoubleSide,vertexColors:true})
+ const shell=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.019,color:'#eaa26b',roughness:.86,side:T.DoubleSide,vertexColors:true})
  const timber=shell.clone(),cloth=new T.MeshStandardMaterial({roughness:.84})
+ timber.bumpScale=.005
  const glow=new T.MeshBasicMaterial()
  const glass=new T.MeshBasicMaterial()
  glass.onBeforeCompile=shader=>{
@@ -490,6 +491,8 @@ export function buildHollow(c,spec){
  function update(camera,t){
   const y=(camera?.position.y-floor)*unit
   const base=Number.isFinite(y)?clamp(y-1.1,0,2*H):0
+  const daylight=root.parent?.userData.outdoor?.light.value??1
+  glass.color.setRGB(.084+.916*daylight,.117+.883*daylight,.24+.76*daylight)
   light.position.set(0,base+H*.763,0)
   fill.position.set(R*.18,base+H*.45,R*.37)
   light.intensity=(1.94+.037*sin(5*t))*F/unit**2

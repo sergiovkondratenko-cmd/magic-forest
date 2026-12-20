@@ -68,17 +68,39 @@ function fish(kind){
  const [back,side,belly,fin,h,w]=fishes[kind],cat=kind==='catfish',pike=kind==='pike',perch=kind==='perch'
  const {oval,point,join,ring,tube,finish,tri}=builder()
  const profile=cat?
-  [[-.405,.24,.07],[-.32,.43,.14],[-.21,.67,.27],[-.07,.85,.53],[.12,1,.79],[.23,1,.93],[.32,.92,1],[.41,.77,.91],[.48,.52,.54],[.5,.17,.2]]:
+  [[-.405,.24,.07],[-.32,.43,.14],[-.21,.67,.27],[-.07,.85,.53],[.12,1,.79],[.23,1,.93],
+   [.29,.91,.96],[.34,.811,1],[.397,.671,.957],[.444,.529,.857],[.478,.405,.642],[.496,.228,.353],[.5,.137,.126]]:
   pike?
   [[-.335,.29,.23],[-.294,.38,.29],[-.235,.65,.49],[-.17,.8,.59],[-.07,.93,.79],[.03,1,.94],[.17,.98,1],[.253,.88,.83],[.293,.78,.73],[.33,.68,.66],[.377,.49,.62],[.413,.37,.59],[.46,.35,.55],[.48,.32,.49],[.5,.15,.22]]:
   [[-.31,.2,.17],[-.24,.39,.35],[-.13,.72,.62],[.015,.91,.92],[.14,1,1],[.225,.96,.94],[.295,.82,.79],[.38,.61,.62],[.455,.36,.34],[.498,.08,.08]]
+ // Sweep smooth body sections. The mouth of a wels is broad, with a
+ // nearly flat underside. Keep the line of the cheek round near the eye.
+ const hero=cat||pike,steps=hero?4:2
+ const curve=new T.CatmullRomCurve3(profile.map(row=>V(...row)))
+ const center=x=>-h*(pike?.19:cat?.144:0)*min(1,max(0,(x-.302)/.11))
+ const cheek=x=>cat?1-.26*min(1,max(0,(x-.293)/.156)):1
+ function sectionAt(x){
+  let lo=0,hi=1
+  for(let i=0;i<15;i++){
+   const t=(lo+hi)/2
+   if(curve.getPoint(t).x<x)lo=t
+   else hi=t
+  }
+  return curve.getPoint((lo+hi)/2)
+ }
+ function skin(x,f,s){
+  const {y:b,z:d}=sectionAt(x)
+  return [x,center(x)+h*b*f,s*w*d*max(0,1-f*f)**(.5*cheek(x))]
+ }
  let last
- for(const [x,b,d] of profile){
-  const ring1=ring(cat||pike?24:12,(a,j)=>{
+ const segments=(profile.length-1)*steps
+ for(let i=0;i<=segments;i++){
+  const {x,y:b,z:d}=curve.getPoint(i/segments)
+  const ring1=ring(hero?42:16,a=>{
    const t=cos(a)
    const c=t>0?mix(side,back,t**1.4):mix(side,belly,(-t)**1.6)
-   if(abs(t)<.008)c.multiplyScalar(.79)
-   return point([x,h*t*b-h*(pike?.19*max(0,min(1,(x-.302)/.11)):0),w*d*sin(a)],c,1)
+   const z=w*d*Math.sign(sin(a))*abs(sin(a))**cheek(x)
+   return point([x,center(x)+h*t*b,z],c,1)
   })
   if(last)join(last,ring1)
   else{
@@ -88,23 +110,37 @@ function fish(kind){
   last=ring1
  }
  // Seal the snout. The view follows the fish through head-on turns.
- const nose=point([.501,pike?-.19*h:0,0],cat?0x584536:side,1)
+ const nose=point([.501,center(.501),0],cat?0x584536:side,1)
  last.forEach((v,i)=>tri(nose,v,last[(i+1)%last.length]))
- // Fan of slightly corrugated rays swept aft. Interpolate at a few
- // stations so even the large forked tails can flex under propulsion.
+ // Ray tips scallop the trailing edge. A convex leading ray holds the
+ // translucent web open while the softer tissue bows between struts.
  function fan(start,end,edge,col,n=9){
   let prev
-  const a=V(...start),b=V(...end)
-  for(let i=0;i<=n;i++){
-   const f=i/n,ray=V(...edge(f))
-   const row=[0,.53,1].map(t=>point(a.clone().lerp(b,f).lerp(ray,t),tint(col,(i%2?.83:1.16)*(1-.24*t)),2))
+  const a=V(...start),b=V(...end),steps=hero?6:3
+  const count=hero?n*3:n
+  for(let i=0;i<=count;i++){
+   const f=i/count,ray=V(...edge(f))
+   const root=a.clone().lerp(b,f),rib=hero?i%3===0:i%2===0
+   const row=[]
+   for(let j=0;j<=steps;j++){
+    const t=j/steps,k=sin(PI*t),u=hero&&rib?t:t*(1-.037*t*t)
+    const p=root.clone().lerp(ray,u)
+    p.x+=.009*k
+    p.z+=(rib?.00067:-.00021)*k+.006*sin(f*PI)*t
+    const c=tint(col,(rib?1.12:.73)*(.85+.38*k))
+    if(pike)c.multiplyScalar(.52+.74*max(0,sin(13*t+6*f+cos(8*f))))
+    c.lerp(tint(belly),.21*t**5)
+    // Retain a continuous ray coordinate in the fractional part of
+    // the fin tag. The membrane's grain follows each fan independently.
+    row.push(point(p,c,2+.017*n*f))
+   }
    if(prev)join(prev,row,false)
    prev=row
   }
  }
  const tail=cat?.072:pike?.104:.135
  fan([profile[0][0]+.01,-h*.21,0],[profile[0][0]+.01,h*.21,0],
-  f=>[cat?-.454-.046*sin(PI*f):-.423-.079*abs(2*f-1)**1.4,tail*(2*f-1),.007*sin(f*PI)],mix(back,fin,.76),16)
+  f=>[cat?-.431-.069*sin(PI*f)**.61:-.423-.079*abs(2*f-1)**1.4,tail*(2*f-1),.007*sin(f*PI)],mix(back,fin,.76),16)
  if(cat){
   fan([-.406,-.021,0],[.042,-.058,0],f=>[-.465+.46*f,-.042-.069*sin(PI*.77*f),.002],fin,24)
   fan([.1,h*.78,0],[.17,h*.82,0],f=>[.063+f*.07,h*(1+.53*f),0],fin)
@@ -117,29 +153,55 @@ function fish(kind){
  for(const s of [-1,1]){
   fan([.105,-h*.44,s*w*.7],[.194,-h*.32,s*w*.71],f=>[.004+.081*f,-h*(.74+.39*f),s*w*(1.27+.35*sin(PI*f))],fin)
   if(!cat)fan([-.008,-.76*h,s*.013],[.057,-.76*h,s*.013],f=>[-.088+.086*f,-h*(1.04+.32*f),s*.047],fin,6)
-  const x=cat?.383:pike?.338:.392,y=h*(cat?.31:.22),z=s*w*(cat?.89:pike?.62:.56)
-  const r=cat?.011:pike?.014:.025,n=cat||pike?23:8
-  oval(x,y,z,r*1.35,r*1.34,r*.48,0x353222,n,7)
-  oval(x,y,z+s*r*.27,r,r,r*.5,kind==='roach'?0xf66620:0xf3c35e,n,7)
-  oval(x,y,z+s*r*.5,r*.65,r*.68,r*.51,0x050f13,n,7)
-  oval(x+.21*r,y+.22*r,z+s*r*.95,r*.18,r*.17,r*.1,0xf4ffff,5,3)
-  // Gill seam, lip and paired barbels.
-  if(pike){
-   tube([[.26,.046,s*.038],[.243,.034,s*.0485],[.24,.012,s*.0548],[.249,-.017,s*.052],[.264,-.039,s*.043],[.288,-.052,s*.027]],.0018,0x43412a)
-   const jaw=[[.365,-.018,s*.04],[.4,-.02,s*.038],[.464,-.015,s*.035],[.484,-.012,s*.029],[.498,-.009,s*.014]]
-   tube(jaw,[.002,.003,.003,.002,.001],0x463c25)
-   tube(jaw.map(([x,y,z])=>[x,y-.003,z]),.0024,0xe8d398)
-   oval(.441,-.003,.031*s,.0023,.0017,.003,0x302619)
-  }else{
-   tube([[.5,-.12*h,0],[.478,-.14*h,s*w*(cat?.57:.42)],[.445,-.19*h,s*w*(cat?.819:.42)]],.0036,0x302821)
-  }
-  if(cat){
-   const arc=Array.from({length:20},(_,j)=>{
-    const f=j/19
-    return [.45-.37*f**1.48,.004-.084*f*f,s*(.082+.149*sin(f*2.04))]
+  const x=cat?.383:pike?.338:.392
+  const [,y,z]=skin(x,cat?.37:.31,s)
+  const r=cat?.011:pike?.014:.025,n=hero?24:8
+  oval(x,y,z,r*1.29,r*1.21,r*.47,0x342e24,n,7)
+  oval(x,y,z+s*r*.28,r,r,r*.5,(u,v)=>{
+   const l=.67+.49*abs(cos(18*u+11*v))
+   return tint(kind==='roach'?0xd86028:cat?0x97743e:0xe8bd58,l)
+  },n,hero?15:5)
+  oval(x+.038*r,y+.019*r,z+s*r*.52,r*.69,r*.71,r*.5,0x080f13,n,7)
+  oval(x+.21*r,y+.29*r,z+s*r*.96,r*.18,r*.13,r*.085,0xe9fbff,8,4)
+  if(hero)oval(x+.44*r,y+.18*r,z+s*r*.92,r*.074,r*.059,r*.061,0xe4effc,6,4)
+
+  // Sweep the operculum and both edges of the mouth directly along
+  // the skin. Separate pale and dark lips follow the snout on turns.
+  const seam=Array.from({length:hero?19:7},(_,j)=>{
+   const u=j/(hero?18:6)
+   return skin((cat?.276:.285)-.047*sin(PI*u)-.01*(1-u),.713-1.516*u,s)
+  })
+  tube(seam,seam.map((_,i)=>(hero?.00132:.0022)*(.31+.69*sin(i*PI/(seam.length-1)))),0x55442f,5)
+  if(hero){
+   tube(seam.map(([x,y,z])=>[x+.003,y,z]),.0014,cat?0xa78e69:0xb2b673)
+   const lip=Array.from({length:18},(_,j)=>{
+    const t=j/17
+    return skin(.5-(pike?.159:.089)*t**1.64,cat?-.092-.25*t+.081*sin(t*PI):.13-.43*t,s)
    })
-   tube(arc,arc.map((_,i)=>.0049-.0043*i/19),0xb7a987,8)
-   for(let j=0;j<2;j++)tube([[.458,-.025,s*(.032+j*.018)],[.429,-.064,s*(.053+j*.018)],[.339-.05*j,-.092,s*(.071+j*.02)]],[.004,.0026,.0009],belly)
+   lip[0]=[.501,center(.5),0]
+   const rim=lip.map((_,i)=>(cat?.0048:.0025)*(1-.94*(i/17)**4))
+   tube(lip.map(([x,y,z])=>[x,y-.003,z]),rim,cat?0xc2a37e:0xe8d398,7)
+   tube(lip,lip.map((_,i)=>(cat?.0035:.0022)*(1-.76*(i/17)**4)),0x32241b,6)
+   const nostril=skin(pike?.439:.453,.52,s)
+   oval(...nostril,.004,.0019,.0031,0x302619)
+   for(let i=0;i<11;i++){
+    const x=.366+.009*i
+    oval(...skin(x,.012+.029*cos(i*5.8),s),.0012,.0013,.0014,0x635035,5,3)
+   }
+  }else tube([[.5,-.12*h,0],[.478,-.14*h,s*w*.42],[.445,-.19*h,s*w*.42]],.0036,0x302821)
+  if(cat){
+   const curve=Array.from({length:27},(_,j)=>{
+    const t=j/26
+    return [.438-.366*t**1.54,.002+.033*sin(t*PI)-.084*t*t,s*(.102+.133*sin(t*2.13))]
+   })
+   tube(curve,curve.map((_,i)=>.0055-.00496*i/26),0xb7a987,8,3)
+   for(let j=0;j<2;j++){
+    const beard=Array.from({length:12},(_,k)=>{
+     const t=k/11
+     return [.462-(.108+.059*j)*t**1.5,-.034-.06*sin(1.42*t),s*(.03+j*.024+.044*sin(t*1.9))]
+    })
+    tube(beard,beard.map((_,i)=>.0038-.0034*i/11),belly,5,3)
+   }
   }
  }
  return finish()
@@ -153,15 +215,17 @@ function benthos(kind,rng){
   const open=kind==='valve'
   for(const s of [-1,1]){
    let prev
-   for(let i=0;i<=16;i++){
-    const r=.005+.995*i/16
-    const row=ring(24,a=>{
+   for(let i=0;i<=26;i++){
+    const r=.005+.995*i/26
+    const row=ring(28,a=>{
      const x=r*cos(a),z=r*sin(a)
      let c=mix(0xac8245,0x2e3524,r**.57)
      if(open&&s>0)c=mix(0x747b88,0xe1ceb5,.43+.28*r+.23*cos(3*a+r*4))
-     if(i===16)c=tint(0xc6a566)
+     if(open&&s>0)c.lerp(tint(0x88c8bc),.12+.12*cos(a*5+11*r))
+     if(i===26)c=tint(0xc6a566)
      const raised=(1-r*r)*(open?.022-s*.001:.016*s)
-     const y=open?.0232-raised:.013+raised+s*.003*(1-z)+.006*z
+     const ridge=.00051*sin(i*3.45+.29*sin(a*3))*(.33+r)
+     const y=open?.0232-raised:.014+raised+s*(.003*(1-z)+ridge)+.005*z
      const side=(open?.032:.036)*z
      return point([.062*x-.017*(1-r*r),y,side*(1+.21*x)],c.multiplyScalar(i%2&&!(s>0&&open)?.68:1),5)
     })
@@ -205,26 +269,80 @@ function benthos(kind,rng){
  if(kind==='crayfish'){
   // Narrow-clawed crayfish, olive carapace with russet joints. Four
   // pairs of ambulatory legs, telson fan and a separate pair of chelae.
-  oval(.006,.029,0,.039,.024,.022,0x694e2a,17,9,5)
+  oval(.006,.029,0,.039,.024,.022,(u,a)=>mix(0x453417,0x91613c,.55-.4*cos(a)+.18*sin(13*u+4*a)),24,14,5)
   tube([[.025,.045,0],[.042,.044,0],[.054,.043,0]],[.008,.004,.0005],0x7a5a33,7)
-  for(let i=0;i<6;i++)tube([[-.026-.011*i,.028-.002*i,0],[-.031-.011*i,.044-.0036*i,0]],[.006,.004],0x9d7843,5)
-  for(let j=0;j<6;j++)oval(-.027-.011*j,.028-.002*j,0,.012,.018-.0016*j,.018-.0013*j,j%2?0x766336:0x5c512f)
-  for(let j=-2;j<=2;j++)oval(-.094+.003*abs(j),.012,.009*j,.017,.004,.006,0x8c542a)
+  // Overlapping abdominal plates curl over the walking legs. Their
+  // lighter rims narrow towards the fan with the same taper as the tail.
+  for(let j=0;j<6;j++){
+   const h=.019-.00148*j,x=-.027-.0108*j,y=.028-.002*j
+   let last
+   for(const [u,r,c] of [[-1,.81,0x50381c],[-.81,1,0xb78342],[-.56,1,0x785328],[.64,.91,0x654b21],[1,.73,0x39251a]]){
+    const row=ring(18,a=>{
+     const tip=sin(a)**4
+     return point([x+.00696*u-.0021*tip,y+h*r*(cos(a)-.21*tip),h*r*sin(a)],tint(c,.94+.22*cos(4*a)),5)
+    })
+    if(last)join(last,row)
+    last=row
+   }
+  }
+  for(let j=-2;j<=2;j++){
+   const root=V(-.081,.016,.0036*j)
+   let last
+   for(let k=0;k<=6;k++){
+    const f=k/6
+    const row=ring(10,a=>{
+     const x=root.x-(.035-.0037*abs(j))*f
+     const y=root.y-.009*f+.0034*sin(a)*sin(PI*f)
+     const z=root.z+.006*j*f+.0074*cos(a)*sin(PI*f)**.57
+     return point([x,y,z],k>4?0xb3642b:0x834d27,5)
+    })
+    if(last)join(last,row)
+    last=row
+   }
+  }
   for(const s of [-1,1]){
-   oval(.036,.041,s*.011,.005,.005,.005,0x141313)
-   oval(.039,.044,s*.012,.001,.001,.001,0xefe5c8)
+   tube([[.026,.035,s*.009],[.036,.041,s*.012]],[.0048,.0036],0x704321,8)
+   oval(.036,.041,s*.012,.005,.005,.005,0x141313,14,8)
+   for(let j=0;j<3;j++){
+    const arc=Array.from({length:15},(_,k)=>{
+     const f=k/14,u=-.53+.93*f
+     const r=sqrt(1-u*u),v=.32+.39*j+.27*sin(2.8*f)
+     return [.006+.039*u,.029+.024*r*cos(v),s*.022*r*sin(v)]
+    })
+    tube(arc,.00061,j===1?0x503919:0x95652d,4)
+   }
+   oval(.039,.044,s*.014,.001,.001,.001,0xefe5c8)
    for(let i=0;i<5;i++)tube([[.025-.005*i,.04,s*.013],[.03-.005*i,.043,s*.019]],[.002,.0002],0x9c7443)
    tube([[.04,.037,s*.005],[.06,.042,s*.008],[.079,.036,s*.017]],[.0015,.001,.0001],0xf1ae5e,4,3)
-   tube([[.037,.032,s*.006],[.075,.045,s*.015],[.128,.062,s*.046],[.17,.06,s*.068]],[.0016,.0011,.0008,.00025],0xc58747,4,3)
+   const antenna=Array.from({length:19},(_,i)=>{
+    const t=i/18
+    return [.037+.136*t,.032+.021*t+.017*sin(t*2.72),s*(.006+.063*t**1.62)]
+   })
+   tube(antenna,antenna.map((_,i)=>.00162-.00142*i/18),0xc58747,5,3)
    for(let j=0;j<4;j++){
     const x=.017-.014*j,a=.015-.011*j
     tube([[x,.023,s*.012],[x+a*.5,.028,s*.034],[x+a,.036,s*.047],[x+1.23*a,.012,s*.061],[x+a*1.2-.008,.001,s*.064]],[.004,.0037,.0031,.002,.0007],j%2?0x875126:0x9d5d2c,6,8)
     oval(x+a,.036,s*.047,.0036,.003,.0032,0xb67b49,6,4,8)
+    for(let k=1;k<=4;k++){
+     const u=k/5
+     tube([[x+a*(1+.23*u),.036-.024*u,s*(.047+.014*u)],
+       [x+a*(1+.21*u)-.004,.033-.024*u,s*(.051+.014*u)]],[.00094,.00007],0xb77942,3,8)
+    }
    }
    tube([[.018,.019,.01*s],[.034,.024,.041*s],[.059,.031,.046*s]],.0069,0x704222,7,3)
    oval(.068,.031,.046*s,.023,.009,.012,0x94522b,12,8,3)
    for(let i=0;i<8;i++)oval(.064+.003*i,.039-.002*(i/8),.046*s,.0013,.0014,.0014,0xd78b47,5,3,3)
-   for(const j of [-1,1])tube([[.079,.031,s*.046],[.094,.03,s*(.046+.008*j)],[.119,.032,s*(.043+.006*j)]],[.008,.005,.0014],0xb57238,5,3)
+   for(const j of [-1,1]){
+    const finger=Array.from({length:8},(_,i)=>{
+     const u=i/7
+     return [.079+.042*u,.031+.002*u,s*(.046+.0097*j*sin(.36+u*2.43)-.002*u)]
+    })
+    tube(finger,finger.map((_,k)=>.0076-.0067*k/7),j>0?0xa8552d:0xbc6c36,7,3)
+    for(let k=3;k<7;k++){
+     const [x,y,z]=finger[k]
+     tube([[x,y,z],[x+.001,y+.001,z-s*j*(.011-.0011*k)]],[.0013,.00021],0xd9a060,4,3)
+    }
+   }
   }
  }
  if(kind==='divingBeetle'){
@@ -252,18 +370,39 @@ function benthos(kind,rng){
   }
  }
  if(kind==='damselfly'){
-  oval(.007,.001,0,.008,.003,.003,0x007395)
+  oval(.007,.001,0,.008,.003,.003,(u,a)=>mix(0x132b33,0x23a9be,.61+.58*cos(5*a+u*1.52)),16,10)
+  for(const side of [-1,1]){
+   tube([[.015,.003,.0018*side],[.017,.005,.0027*side],[.018,.006,.0039*side]],
+    [.00034,.00023,.000047],0x14272c,4)
+  }
   for(let i=0;i<8;i++){
    const a=-.001-i*.004
    tube([[a,0,0],[a-.0035,0,0],[a-.004,0,0]],[.0013,.0015,.0012],i%3?0x23bed8:0x0d2636,8)
    tube([[a-.0035,0,0],[a-.004,0,0]],.00144,0x0a3541,8)
   }
   for(const s of [-1,1]){
-   oval(.015,.002,.002*s,.003,.003,.0026,0x269cbe)
+   oval(.015,.002,.002*s,.003,.003,.0026,0x269cbe,12,6)
+   oval(.016,.0025,.0036*s,.002,.00196,.00147,0x16363b)
+   oval(.0165,.0035,.0047*s,.0005,.00046,.00037,0xb1dddf)
    for(const j of [0,1]){
     const x=.004+j*.007
-    oval(x,.005,.015*s,.0034,.00016,.015,0x87bdc5,9,4,7)
-    tube([[x,.005,0],[x-.002,.005,.024*s],[x,.005,.03*s]],.0002,0x264853,4,7)
+    const wing=(t,u)=>{
+     const w=.00325*(.015+sin(t*PI)**.63)
+     return [x+(.002*j-.005)*t+w*u,.0026+.0038*sin(PI*t)-.00027*u*u,.032*t*s]
+    }
+    let last
+    for(let k=0;k<=17;k++){
+     const t=k/17
+     const row=[-1,0,1].map(u=>point(wing(t,u),u===0?0x8fcacf:0xbbcddd,7.25))
+     if(last)join(last,row,false)
+     last=row
+     if(k>1&&k<16)tube([wing(t,-1),wing(t+.023,0),wing(t+.046,1)],.000043,0x31494b,3,7)
+    }
+    for(const u of [-1,.14,1]){
+     const path=Array.from({length:15},(_,k)=>wing(k/14,u))
+     tube(path,.000086,0x233536,3,7)
+    }
+    oval(...wing(.82,.79),.00053,.00021,.00116,0x273535,6,4,7)
    }
    for(let i=0;i<3;i++)tube([[.006+i*.002,0,0],[.006,-.004,.004*s],[.004,-.006,.002*s]],[.00047,.00028,.00017],0x161f20,4)
   }
@@ -320,19 +459,46 @@ function material(kind,time){
  const fish=!!fishes[kind],leaf=kind==='weeds'||kind==='pondweed'
  const mat=new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide,
   shininess:fish?42:29,specular:fish?0x40504d:0x282c22})
+ if(kind==='damselfly'){
+  mat.transparent=true
+  mat.forceSinglePass=true
+ }
  const pattern=({
-  pike:`vec2 scaleUV=q.xy*vec2(26.,41.)+vec2(2.,9.)*abs(q.z);
-   scaleUV.x+=.44*mod(floor(scaleUV.y),2.);
-   vec2 uv=fract(scaleUV)-.5;
-   uv+=.34*(vec2(hashFish(floor(scaleUV)),hashFish(floor(scaleUV).yx))-.5);
-   float spot=(1.-smoothstep(.16,.38,length(uv)+.08*noise(scaleUV*5.)))*(1.-smoothstep(.235,.37,q.x));
-   diffuseColor.rgb*=.79+.47*noise(q.xy*vec2(19.,8.)+abs(q.z)*11.);
-   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.78,.31),spot*(.51+.43*hashFish(floor(scaleUV))));`,
-  catfish:'diffuseColor.rgb*=.47+.71*noise(q.xy*31.+21.*q.z)+.82*noise(q.xy*81.);',
+  pike:`vec2 cells=skinUV*vec2(28.,46.);
+   cells+=.7*vec2(noise(cells*.39),noise(cells*.36+7.));
+   cells.x+=.47*mod(floor(cells.y),2.);
+   float seed=hashFish(floor(cells));
+   vec2 uv=fract(cells)-.5;
+   uv+=.32*(vec2(seed,hashFish(floor(cells).yx))-.5);
+   float d=length(uv*vec2(.82,1.14))+.079*noise(skinUV*314.);
+   float flank=(1.-smoothstep(.221,.397,q.x))*smoothstep(-.06,-.012,q.y);
+   float spot=(1.-smoothstep(.094+.124*seed,.24+.147*seed,d))*flank;
+   float weeds=sin(79.*q.x+4.*sin(17.*q.x)+q.y*35.);
+   diffuseColor.rgb*=.59+.44*noise(skinUV*vec2(22.,16.))+.15*weeds*flank;
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.69,.275),spot*(.42+.51*seed));`,
+  catfish:`vec2 marbling=skinUV*vec2(26.,34.);
+   float curl=noise(marbling*1.94);
+   float cloud=noise(marbling+vec2(curl,.64*curl))+.31*noise(marbling*3.6)+.1*noise(marbling*8.);
+   float side=smoothstep(-.072,-.045,q.y)*(1.-smoothstep(.011,.084,q.y));
+   float pale=smoothstep(.53,.93,cloud);
+   diffuseColor.rgb*=.45+.51*pale+.42*curl;
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.61,.54,.325),side*pale*.29);
+   diffuseColor.rgb*=.86+.29*noise(skinUV*194.);`,
   perch:'diffuseColor.rgb*=1.-.69*smoothstep(.15,.78,cos(q.x*58.+2.*sin(q.y*12.)))*smoothstep(-.12,.02,q.y);'
  })[kind]||''
  const motion=fish?`
-  float flex=beat*sin(swimTime*(${kind==='catfish'?'3.3':kind==='pike'?'4.6':'9.7'})+beat*9.+position.x*7.2);
+  float phase=swimTime*(${kind==='catfish'?'3.3':kind==='pike'?'4.6':'9.7'})+beat*9.+position.x*7.2;
+  float flex=beat*(.82*sin(phase)+.18*sin(phase*1.31));
+  if(region>1.5&&region<2.5){
+   float stroke=max(0.,abs(position.z)-.044);
+   transformed.y+=stroke*.18*cos(phase*1.62);
+   transformed.x+=stroke*.12*sin(phase*1.62);
+  }
+  if(region>2.5){
+   float w=smoothstep(.01,.36,.45-position.x);
+   transformed.y+=.032*w*sin(phase+position.z*9.);
+   transformed.z+=.021*w*cos(phase+position.z*9.);
+  }
   transformed.z+=flex*(.009+.135*pow(.5-position.x+.002,2.));
   transformed.y+=.004*cos(beat*2.+swimTime*3.+position.x);
  `:leaf?`
@@ -344,7 +510,11 @@ function material(kind,time){
     transformed.y+=.002*max(position.x,0.)*9.*sin(swimTime*3.+beat+position.z*33.);
    }
    if(region>5.5&&region<6.5)transformed.x+=abs(position.z)*.31*sin(swimTime*14.+beat);
-   if(region>6.5&&region<7.5)transformed.y+=abs(position.z)*.41*sin(swimTime*78.+beat);
+   if(region>6.5&&region<7.5){
+    float wave=swimTime*78.+beat+position.x*74.;
+    transformed.y+=abs(position.z)*.58*sin(wave);
+    transformed.z*=.91+.09*cos(2.*wave);
+   }
    if(region>7.5){
     float stride=swimTime*5.+beat+position.x*183.+(position.z<0.?3.14:0.);
     transformed.x+=abs(position.z)*.062*sin(stride);
@@ -365,15 +535,22 @@ function material(kind,time){
    }
    `+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 q=rest;
+    if(mark>7.1&&mark<7.4)diffuseColor.a=.34;
     if(mark>.5&&mark<1.5){
+     vec2 skinUV=vec2(q.x,atan(q.y,abs(q.z)+.0001)*.067);
      ${pattern}
-     vec2 field=q.xy*vec2(82.,95.);
+     ${kind==='catfish'?'':`vec2 field=skinUV*vec2(87.,106.);
      field.x+=.5*mod(floor(field.y),2.);
-     float glitter=smoothstep(.27,.54,length(fract(field)-.5));
-     diffuseColor.rgb*=1.+(.48*noise(field*.47)-.25)+.13*glitter;
+     vec2 scale=fract(field)-.5;
+     float rim=abs(length(scale+vec2(.21,0.))-.44);
+     float glitter=(1.-smoothstep(.018,.087,rim))*(1.-smoothstep(.33,.89,fwidth(field.y)));
+     float lateral=1.-smoothstep(.0001,.0017,abs(q.y-.002*cos(19.*q.x)));
+     float grain=.36*noise(field*.47)-.18+.21*glitter-.22*lateral;
+     diffuseColor.rgb*=1.+grain*(1.-smoothstep(.22,.32,q.x));`}
+
     }
     if(mark>1.5&&mark<2.5){
-     float ray=sin(140.*atan(q.y+.18*q.z,q.x+.33));
+     float ray=cos((mark-2.)*369.6);
      diffuseColor.rgb*=(.93+.14*ray)*(.52+.65*noise(37.*q.xy+25.*q.z));
     }
     if(mark>4.5||(mark>2.5&&mark<3.5))diffuseColor.rgb*=.53+.74*noise(q.xy*319.+411.*q.z)+.27*noise(q.zy*780.);

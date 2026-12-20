@@ -179,12 +179,24 @@ export function buildRabbitHome(c){
   for(let i=-1;i<=1;i++)ball('#b67934',tx-.69+i*.28,2.04,tz,.047,.025,.25,[0,-.36,0])
   disk('#aa5530',tx+.68,1.84,tz+.17,.36,.5)
   disk('#692d1b',tx+.68,2.09,tz+.17,.29,.02)
+  // A wheel-thrown cup with a loop handle and a lip of pale slip.
+  const hoop=new T.TorusGeometry(1,.139,5,17)
+  shape(hoop,'#e5b779',tx+.68,2.083,tz+.17,.344,.344,.21,[PI*.5,0,0])
+  shape(hoop,'#934a2b',tx+1.03,1.86,tz+.17,.179,.193,.274)
+  for(let j=0;j<21;j++){
+    const a=2.4*j,r=.68+.168*sin(j*.83)
+    ball(j%3?'#d8a365':'#925f33',tx-.69+r*cos(a),1.732,tz+r*sin(a),
+      .018+.016*(j%3),.019,.026)
+  }
   const clay=['#ab6331','#c98c4f','#c07942']
   function pot(x,h,z,k,capped){
     const tone=clay[Math.floor(rnd()*3)]
     ball(tone,x,h+.46*k,z,.64*k,.54*k,.61*k)
     disk(tone,x,h+.86*k,z,.53*k,.16*k)
     disk('#633d1f',x,h+.95*k,z,.43*k,.064*k)
+    for(const sign of [-1,1])shape(hoop,sign===1?'#583925':'#f1c789',
+      x,h+(.54+.05*sign)*k,z,.629*k,.606*k,.194*k,[PI*.5,0,0])
+    shape(hoop,'#dba35b',x,h+.974*k,z,.478*k,.478*k,.239*k,[PI*.5,0,0])
     if(capped){
       disk('#ab7332',x,h+1.03*k,z,.56*k,.12*k)
       ball('#c1894e',x,h+1.17*k,z,.17*k,.13*k,.17*k)
@@ -353,7 +365,7 @@ export function buildRabbitHome(c){
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Заячья нора / под Старым пнём'
   group.add(mesh)
-  peg.dispose();egg.dispose();cube.dispose()
+  peg.dispose();egg.dispose();cube.dispose();hoop.dispose()
 
   const walk=(a,b,zEye=z0+eye)=>{
     const [x,v]=local(a,b)

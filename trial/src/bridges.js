@@ -2,6 +2,49 @@
 // u goes across the road, v from its northern bank to the southern one.
 // Geometry and collision surfaces share the same bilinear projection.
 import * as THREE from 'three';
+import {slatePhoto,grassPhoto} from './photos.js'
+
+// Stone courses and oak spars need their own grain directions. Use the long
+// edge of each board, not a planar projection shared by all five structures.
+function weathered(id){
+  const stone=id===10
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,
+    map:slatePhoto,roughness:.86,defines:stone?{MASONRY:1}:{}})
+  if(!slatePhoto)return mat
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.lichen={value:grassPhoto}
+    shader.vertexShader='varying vec3 course;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\ncourse=position;')
+    shader.fragmentShader='varying vec3 course;uniform sampler2D lichen;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      vec2 st=vMapUv;
+      vec3 m=texture2D(lichen,course.xz*.16+course.y*vec2(.05,.13)).rgb;
+      float bed=dot(m,vec3(.26,.61,.13));
+      float wet=1.-smoothstep(.14,2.5,course.y+.66*bed);
+      float grain;
+      #ifdef MASONRY
+       vec3 chips=texture2D(map,st*.27).rgb;
+       vec3 pitted=texture2D(map,st*.75+chips.xy*.04).rgb;
+       grain=dot(chips*.8+pitted*.3,vec3(.31,.52,.17));
+       float stain=smoothstep(.14,.44,bed)*(.32+.45*wet);
+       vec3 patina=vec3(.67,.81,.78)*(.41+grain*2.51);
+       diffuseColor.rgb*=mix(patina,vec3(.162,.314,.082)*(.69+bed),stain);
+      #else
+       float rings=st.y*14.+.5*sin(st.x*2.2)+.18*sin(1.2*st.y+st.x);
+       vec3 bark=texture2D(map,vec2(st.x*.11,st.y*.87+.016*sin(rings))).rgb;
+       vec3 hair=texture2D(map,st*vec2(.17,2.6)).rgb;
+       grain=.72*bark.r+.28*hair.r+.06*sin(rings);
+       diffuseColor.rgb*=(.25+grain*2.87+.43*bed)*vec3(.94,.91,.92);
+      #endif
+      diffuseColor.rgb*=1.-.56*wet;
+    `).replace('#include <normal_fragment_maps>',`
+      vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+      vec3 t=cross(dy,normal),b=cross(normal,dx);
+      float det=dot(dx,t);
+      normal=normalize(normal-.086*sign(det)*(t*dFdx(grain)+b*dFdy(grain))/max(.00001,abs(det)));
+    `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor-=.42*wet;')
+  }
+  return mat
+}
 
 const mix = (a,b,t) => a + t*(b-a);
 const up = new THREE.Vector3(0,1,0);
@@ -30,10 +73,14 @@ function frame([a,b,c,d]) {
 
 // One batch per structure; strokes, end grain and ropes are also 3-D.
 function batch() {
-  const coords=[], colors=[], indices=[];
+  const coords=[], colors=[], indices=[],uv=[];
   function face(a,b,c,d,tint) {
     const i=coords.length/3;
     const col=new THREE.Color(tint);
+    const side=d||c,x=a.distanceTo(b),y=a.distanceTo(side)
+    const u=x>y?x:0,v=x>y?y:0,offset=(i%67)*.193
+    uv.push(offset,0,offset+u,x-u,offset+u+y-v,x-u+v)
+    if(d)uv.push(offset+y-v,v)
     for(const p of d?[a,b,c,d]:[a,b,c]) {
       coords.push(p.x,p.y,p.z);
       colors.push(col.r,col.g,col.b);
@@ -70,9 +117,10 @@ function batch() {
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setIndex(indices);
     g.computeVertexNormals();
-    const mesh=new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+    const mesh=new THREE.Mesh(g,weathered(id));
     mesh.name='structure-'+id;
     mesh.userData.site=id;
     parent.add(mesh);
@@ -107,6 +155,26 @@ export function buildBridges(c) {
       decks.push({ring,inverse,deck});
       for(const u of big?[.032,.968]:[.024,.976]) solid(p(u,0),p(u,1),big?1.75:.52);
       if(big) {
+        // The deck stays on the surveyed spline. Split each coping and
+        // flagstone into a recessed bed and a hand-worn sloping edge.
+        function dressed(u0,u1,v0,v1,low,high,tint){
+          const inset=.037+.04*random(),bevel=.061+.035*random()
+          const row=(u,v,y)=>p(u,v,typeof y==='number'?y:y(v,u))
+          const pts=[[u0,v0],[u1,v0],[u1,v1],[u0,v1]]
+          const bed=pts.map(([u,v])=>row(u,v,low))
+          const rim=pts.map(([u,v])=>row(u,v,high).addScaledVector(up,-bevel))
+          const cap=pts.map(([u,v])=>{
+            const k=inset*(.65+random())
+            return row(u+Math.sign(u1+u0-2*u)*k/50,v+Math.sign(v1+v0-2*v)*k/104,high)
+          })
+          face(...cap,tint)
+          const side=new THREE.Color(tint).multiplyScalar(.74)
+          for(let j=0;j<4;j++){
+            const next=(j+1)%4
+            face(bed[j],bed[next],rim[next],rim[j],side)
+            face(rim[j],rim[next],cap[next],cap[j],tint)
+          }
+        }
         // Masonry arch, including the dark intrados and a full ring of
         // wedge-shaped voussoirs on each face.
         const under=v=>{
@@ -145,7 +213,7 @@ export function buildBridges(c) {
               const l=Math.max(0,v-k/38),r=(i===18?1:w-k/38)-.0015;
               block(edge(-.068),edge(.006),l,r,z(k*2),z(k*2+1.92),pick(chalk));
             }
-            block(edge(-.078),edge(.019),v,w-.001,z(4),z(4.82),'#d4b377');
+            dressed(edge(-.078),edge(.019),v,w-.001,z(4),z(4.82),pick(chalk));
           }
         }
         // Warm worn paving, staggered joints. Base follows the same curve.
@@ -156,8 +224,8 @@ export function buildBridges(c) {
             const u=.067+(j-(i%2)*.5)*.10825;
             const a=Math.max(.067,u),b=Math.min(.933,u+.1067);
             if(a>=b)continue;
-            const h=.07+random()*.03;
-            block(a,b,v,w-.00085,deck,t=>deck(t)+h,pick(['#cba771','#d3af79','#d5b77f','#cead78']));
+            const h=.12+random()*.032;
+            dressed(a,b,v,w-.00096,deck,t=>deck(t)+h,pick(['#c4ab8b','#afa084','#cec0a3','#b49e86']));
           }
         }
       } else {

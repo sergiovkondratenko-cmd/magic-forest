@@ -24,6 +24,8 @@ export function clockUI(){
  const key='forest.light'
  let fix=null,mode='local',note='',nonce=0,minute=-1,current
  try{const s=localStorage.getItem(key);if(['day','night'].includes(s))mode=s}catch{}
+ const preview=new URLSearchParams(location.search).get('light')
+ if(['day','night'].includes(preview))mode=preview
  function tick(){
   const now=new Date(),m=Math.floor(+now/60000)
   if(m===minute)return current

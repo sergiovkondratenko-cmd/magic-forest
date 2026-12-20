@@ -2,9 +2,10 @@
 // Each joint owns a single mesh with both the undercoat and its guard hairs.
 // No skeletal or texture downloads when a home is first entered.
 import * as T from 'three'
+import {undercoat} from './hare-coat.js'
 
 const {sin,cos,abs,max,min,PI}=Math, tau=2*PI
-const V=T.Vector3
+const V=T.Vector3, _origin=new V()
 const step=(a,b,v)=>T.MathUtils.smoothstep((v-a)/(b-a),0,1)
 const palette=new Map()
 function color(c){
@@ -31,16 +32,17 @@ function cat(a,b,c,d,t){
 // radius, vertical / sagittal radius, lateral offset]. Continuous normals
 // across the seams keep the coat lighting stable during head turns.
 function coat(parent,material,rand){
- const points=[],normals=[],colors=[],index=[]
- function add(p,n,c,light=1){
+ const points=[],normals=[],colors=[],index=[],fibres=[],uv=[]
+ function add(p,n,c,light=1,u=0,v=-2){
+  uv.push(T.DataUtils.toHalfFloat(u),T.DataUtils.toHalfFloat(v))
   points.push(p.x,p.y,p.z)
-  normals.push(n.x,n.y,n.z)
-  colors.push(c.r*light,c.g*light,c.b*light)
+  normals.push(Math.round(127*n.x),Math.round(127*n.y),Math.round(127*n.z))
+  colors.push(T.DataUtils.toHalfFloat(c.r*light),T.DataUtils.toHalfFloat(c.g*light),T.DataUtils.toHalfFloat(c.b*light))
   return points.length/3-1
  }
  const p=new V(),n=new V(),side=new V(),tip=new V(),tan=new V(),ink=new T.Color()
  function fur(a,b,c,d,density){
-  const count=density*a.p.distanceTo(b.p)*a.p.distanceTo(c.p)
+  const count=density*side.subVectors(b.p,a.p).cross(tan.subVectors(c.p,a.p)).length()
   for(let j=Math.floor(count+rand());j>0;j--){
    const u=rand(),v=rand()
    const w=(1-u)*(1-v),l=u*(1-v),m=v*(1-u),r=u*v
@@ -51,22 +53,26 @@ function coat(parent,material,rand){
    if(length<.0004)continue
    tan.addScaledVector(n,-n.dot(tan)).normalize()
    side.crossVectors(n,tan)
-   tan.addScaledVector(side,(rand()-.5)*.52).addScaledVector(n,.14+.4*rand()).normalize()
-   side.crossVectors(tan,n).normalize().multiplyScalar((.00034+.00115*rand())*min(1,length*90))
+   tan.addScaledVector(side,(rand()-.5)*.4).addScaledVector(n,.19+.42*rand()).normalize()
+   side.crossVectors(tan,n).normalize().addScaledVector(n,.9*(rand()-.5)).multiplyScalar((.00017+.00066*rand())*min(1,length*146))
    blend(tip,'tint')
    ink.setRGB(tip.x,tip.y,tip.z)
-   const s=.47+.86*rand()+(rand()>.95?.54:0)
-   if(rand()<.095)ink.lerp(color(0xf9e4c0),.09)
+   const s=.4+.92*rand()+(rand()>.91?.53:0)
+   if(rand()<.105)ink.lerp(color(0xf9e4c0),.067)
    tip.copy(p).addScaledVector(tan,length)
-   p.addScaledVector(n,.00038)
+   p.addScaledVector(n,.00008)
    const k=add(p.sub(side),n,ink,s*.83)
    add(p.addScaledVector(side,2),n,ink,s)
    add(tip,n,ink,s*(rand()>.24?1.22:.48))
-   index.push(k,k+1,k+2)
+   fibres.push(k)
   }
  }
  function rings(slices,axis,shade,density=0,sides=28,sub=3,warp=null){
   const rows=[],last=(slices.length-1)*sub
+  // Unwrap the skin in the direction of growth. Store the two sides of
+  // the seam separately so the longitudinal texture never reverses.
+  const turns=max(1,Math.round(max(...slices.map(s=>s[2]+s[3]))*22))
+  let arc=0
   for(let i=0;i<=last;i++){
    const k=min(Math.floor(i/sub),slices.length-2)
    const part=j=>slices[max(0,min(slices.length-1,k+j))]
@@ -80,6 +86,8 @@ function coat(parent,material,rand){
     const flow=new V(),tint=shade(p,u,v,flow,i/last)
     row.push({p,flow,tint:new V(tint.r,tint.g,tint.b)})
    }
+   if(i)arc+=row[0].p.distanceTo(rows[i-1][0].p)
+   row.v=arc*5
    rows.push(row)
   }
   for(const [i,row] of rows.entries()){
@@ -87,15 +95,17 @@ function coat(parent,material,rand){
     const a=row[j],along=new V().subVectors(rows[min(last,i+1)][j].p,rows[max(0,i-1)][j].p)
     a.n=new V().subVectors(row[(j+1)%sides].p,row[(j+sides-1)%sides].p).cross(along).normalize()
     ink.setRGB(a.tint.x,a.tint.y,a.tint.z)
-    a.id=add(a.p,a.n,ink,density?.83+.12*rand():1)
+    a.id=add(a.p,a.n,ink,density?.81+.14*rand():1,j*turns/sides,density?row.v:-2)
+    if(!j&&density)row.seam=add(a.p,a.n,ink,.87,turns,row.v)
    }
   }
   for(let i=0;i<last;i++){
    for(let j=0;j<sides;j++){
     const k=(j+1)%sides
     const a=rows[i][j],b=rows[i][k],c=rows[i+1][j],d=rows[i+1][k]
-    index.push(a.id,b.id,c.id,b.id,d.id,c.id)
-    if(density)fur(a,b,c,d,density)
+    const end=k||!density?b.id:rows[i].seam,next=k||!density?d.id:rows[i+1].seam
+    index.push(a.id,end,c.id,end,next,c.id)
+    if(density)fur(a,b,c,d,density*(material.userData.density??1))
    }
   }
  }
@@ -104,17 +114,19 @@ function coat(parent,material,rand){
   const rot=new T.Quaternion().setFromEuler(new T.Euler(pitch,yaw,roll,'YXZ'))
   const tint=color(c)
   rings([[y+h,0,0,0],[y+h*.705,0,w*.705,d*.705],[y,0,w,d],[y-h*.705,0,w*.705,d*.705],[y-h,0,0,0]],
-   'y',shade||(()=>tint),density,16,3,p=>{p.y-=y;p.applyQuaternion(rot);p.x+=x;p.y+=y;p.z+=z})
+   'y',shade||(()=>tint),density,w<.002?6:18,w<.002?1:3,p=>{p.y-=y;p.applyQuaternion(rot);p.x+=x;p.y+=y;p.z+=z})
  }
  function thread(c,coords,radius,end=.09){
   const tint=color(c),path=new T.CatmullRomCurve3(coords.map(a=>new V(...a)))
-  const f=path.computeFrenetFrames(9,false)
-  for(let i=0;i<=9;i++){
-   const center=path.getPointAt(i/9)
+  const steps=coords.length>3?9:5
+  path.arcLengthDivisions=steps*3
+  const f=path.computeFrenetFrames(steps,false)
+  for(let i=0;i<=steps;i++){
+   const center=path.getPointAt(i/steps)
    const start=points.length/3
    for(let j=0;j<5;j++){
     n.copy(f.normals[i]).multiplyScalar(cos(tau*j/5)).addScaledVector(f.binormals[i],sin(tau*j/5))
-    const a=add(p.copy(center).addScaledVector(n,radius*(1-(1-end)*i/9)),n,tint)
+    const a=add(p.copy(center).addScaledVector(n,radius*(1-(1-end)*i/steps)),n,tint)
     const b=start+(j+1)%5
     if(i>0)index.push(a-5,b-5,a,b-5,b,a)
    }
@@ -123,11 +135,31 @@ function coat(parent,material,rand){
  function finish(){
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(points,3))
-  g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
-  g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+  // Keep positions in metres at full precision. Packed normals and half
+  // floats retain the bright hair tips while limiting GPU memory on phones.
+  g.setAttribute('normal',new T.Int8BufferAttribute(normals,3,true))
+  g.setAttribute('color',new T.Float16BufferAttribute(colors,3))
+  g.setAttribute('uv',new T.Float16BufferAttribute(uv,2))
+  // Store guard hairs last in a stable random order. A shorter draw range
+  // keeps the exact same opaque shell, material and draw call at all LODs.
+  const start=index.length
+  for(let j=fibres.length-1;j>=0;j--){
+   const i=Math.floor(rand()*(j+1)),k=fibres[i]
+   fibres[i]=fibres[j]
+   index.push(k,k+1,k+2)
+  }
   g.setIndex(index)
-  mesh(parent,g,material)
-  points.length=normals.length=colors.length=index.length=0
+  const part=mesh(parent,g,material)
+  if(fibres.length){
+   const distance=new V(),size=g.index.count-start
+   part.onBeforeRender=(_,scene,camera)=>{
+    const view=distance.setFromMatrixPosition(camera.matrixWorld)
+    const d=view.distanceTo(_origin.setFromMatrixPosition(part.matrixWorld))/part.matrixWorld.getMaxScaleOnAxis()
+    const fraction=step(3.9,.82,d)
+    g.setDrawRange(0,start+3*Math.round(size/3*fraction*fraction))
+   }
+  }
+  points.length=normals.length=colors.length=index.length=uv.length=fibres.length=0
  }
  return {rings,bead,thread,finish}
 }
@@ -157,18 +189,28 @@ function addShadows(animal,feet){
 
 export {coat,addShadows,joint,mesh}
 export function furMaterial(){
- const material=new T.MeshStandardMaterial({roughness:.89,vertexColors:true,side:T.DoubleSide})
+ let seed=28173
+ const map=undercoat(()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296))
+ const material=new T.MeshStandardMaterial({map,roughness:.89,vertexColors:true,side:T.DoubleSide})
  material.onBeforeCompile=s=>{
   // Normals on hair ribbons follow the skin rather than a ribbon's plane.
   s.vertexShader='varying vec3 coatPosition;\n'+s.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n coatPosition=position;')
   s.fragmentShader='varying vec3 coatPosition;\n'+s.fragmentShader
    .replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;',''))
+   .replace('#include <map_fragment>',`
+    if(vMapUv.y>=0.){
+     float down=texture2D(map,vMapUv).r;
+     float streak=texture2D(map,vMapUv*vec2(2.3,1.7)).r;
+     diffuseColor.rgb*=.12+.86*down+.59*streak;
+    }
+   `)
    .replace('#include <color_fragment>',`#include <color_fragment>
     vec3 stipple=fract(floor(coatPosition * 1080.)*vec3(.1031,.1030,.0973));
     stipple+=dot(stipple,stipple.yzx+33.33);
     float grain=fract((stipple.x+stipple.y)*stipple.z);
-    diffuseColor.rgb*=.83+.34*grain;
+    float detail=1.-smoothstep(.0007,.0022,length(fwidth(coatPosition)));
+    diffuseColor.rgb*=1.+detail*.31*(grain-.5);
    `)
    .replace('#include <opaque_fragment>',`
     float rim = pow(1.-abs(dot(normal, normalize(vViewPosition))), 3.);
@@ -188,12 +230,16 @@ export function buildCanid(root,species,x,z,yaw=0){
  const material=furMaterial()
  const part=parent=>coat(parent,material,rand)
  const white=0xffebce,dark=0x181619,black=0x100f12
- const red=fox?0xd76422:0xa9a298,cream=fox?white:0xe6d6bf
+ const red=fox?0xc85d23:0x9c9489,cream=fox?white:0xe6d6bf
  const saddle=fox?0x973a18:0x4c4c52
  const width=fox?.81:1
  const coatColor=(v,z,y)=>{
   const patch=.058*sin(z*26+v*5)+.045*sin(z*42-y*23)+.028*cos(z*87+y*13)
-  const c=color(red).lerp(color(saddle),step(fox?.55:.02,.87,v+patch))
+  const c=color(red).lerp(color(saddle),step(fox?.49:.02,.87,v+patch))
+  // Warmer flanks and a darker wedge over the shoulder blades.
+  const withers=step(.27,.04,abs(z-.17))*step(-.37,.42,v+patch)
+  c.lerp(color(fox?0x632c1c:0x393638),withers*(fox?.38:.54))
+  if(!fox)c.lerp(color(0xc4996c),.46*step(.54,.11,abs(v+patch+.05)))
   if(!fox)c.lerp(color(0x2b2b30),step(.66,.98,v+patch)*.76)
   return c.lerp(color(cream),step(-.34,-.87,v+patch))
  }
@@ -205,7 +251,7 @@ export function buildCanid(root,species,x,z,yaw=0){
  ],'z',(p,u,v,f)=>{
   f.set(.004*u,-.023,-.041)
   return coatColor(v,p.z,p.y).lerp(color(cream),step(.255,.38,p.z)*step(.69,.39,p.y+.573))
- },11300,36,4,p=>{p.x*=width;p.y-=.573})
+ },24400,40,4,p=>{p.x*=width;p.y-=.573})
  body.finish()
  const base=part(animal),shadows=[[0,0,.43,.74,.26]]
  // Digitigrade legs. The hind knee comes forward above the reversed hock;
@@ -232,7 +278,7 @@ export function buildCanid(root,species,x,z,yaw=0){
     if(fox)c.lerp(color(0x261b1a),step((fore?.426:.316)+.04*v,.16,p.y))
     else c.lerp(color(0x4f443d),step(.25,.12,p.y)*step(.55,1,v)*.4)
     return c.multiplyScalar(.86+.11*v+.08*abs(u))
-   },13500,22,3,p=>{p.x=p.x*width+x0;p.z+=off*step(.51,.12,p.y)})
+   },21200,22,3,p=>{p.x=p.x*width+x0;p.z+=off*step(.51,.12,p.y)})
    const foot=(fore?.267:-.257)+off,paw=fox?0x2d2122:0xb8a58d
    shadows.push([x0,foot+.015,.108,.142,.52])
    function toeTint(p,u,v,f){
@@ -259,7 +305,7 @@ export function buildCanid(root,species,x,z,yaw=0){
   f.set(.007*u,fox?-.041:-.062,-.028)
   const c=coatColor(-v,p.z,p.y)
   return c.lerp(color(cream),step(.27,.66,v)*step(.92,.748,p.y+.579))
- },15900,36,4,p=>{p.x*=width;p.y-=.579})
+ },33700,36,4,p=>{p.x*=width;p.y-=.579})
  mantle.finish()
  const brush=joint(animal,'Brush',0,.623,-.313)
  const tail=part(brush)
@@ -270,7 +316,7 @@ export function buildCanid(root,species,x,z,yaw=0){
  ],'y',(p,u,v,f,t)=>{
   f.set(.009+.036*t*t,-.056+.02*t,-.028-.028*t)
   return coatColor(-v*.68,p.z,p.y).lerp(color(fox?white:dark),step(.68+.036*v,.82,t))
- },20200,28,4,(p,u,v,t)=>{
+ },40100,32,4,(p,u,v,t)=>{
   if(!fox){p.x-=.023*u*sin(PI*t);p.z-=.031*v*sin(PI*t)}
  })
  tail.finish()
@@ -288,7 +334,7 @@ export function buildCanid(root,species,x,z,yaw=0){
   const x=abs(p.x),{y,z}=p
   const cheek=step(.136,.055,z)*step(-.105,-.035,y)*step(.052,-.012,y)
   f.set(Math.sign(p.x)*.045*cheek,-.005-.017*cheek,-.008-.037*cheek)
-   .multiplyScalar(step(.207,.042,z))
+   .multiplyScalar(.35+.65*step(.207,.042,z))
   const c=color(red).lerp(color(forehead),step(.012,.071,y))
   // White beard, slanted cheek patches and dark tear lines under each eye.
   const line=.004-.128*z-.031*step(.038,.104,z)+.028*step(.117,.17,z)
@@ -303,25 +349,42 @@ export function buildCanid(root,species,x,z,yaw=0){
   }
   if(z>.065)f.multiplyScalar(.32+.68*step(.86,1.5,edge))
   return c
- },79000,56,5,(p,u,v)=>{p.x*=1+(snout-1)*step(.082,.144,p.z);p.y+=(!fox?.004:0)*step(.091,.146,p.z)})
+ },168000,64,5,(p,u,v)=>{p.x*=1+(snout-1)*step(.082,.144,p.z);p.y+=(!fox?.004:0)*step(.091,.146,p.z)})
  // Separate lower mandible, lip seam, nostrils and curved whisker follicles.
  head.rings([[.025,-.053,.013,.009],[.064,-.065,.057,.029],[.123,-.057,.042,.021],
   [.17,-.049,.032,.017],[.194,-.043,.028,.014],[.205,-.039,.002,.001]],
  'z',(p,u,v,f)=>{f.set(.001*u,-.004,-.011);return color(cream).lerp(color(dark),step(.03,.55,v))},
  32000,24,3,p=>{p.x*=snout})
- head.bead(0x39363a,0,-.012,.204,.031*snout,.021,.018,0,0,.14,
+ head.bead(0x39363a,0,-.012,.204,.029*snout,.018,.018,0,0,.14,
   (p,u,v)=>color(0x242327).lerp(color(0x54525a),step(-.006,.009,p.y)*(.5+.5*v)))
- head.bead(0x242327,0,-.022,.209,.019*snout,.015,.011)
- head.thread(black,[[0,-.026,.217],[0,-.035,.209],[0,-.043,.201]],.0013)
+ head.bead(0x242327,0,-.021,.207,.018*snout,.012,.013)
+ // Pebbled rhinarium, bridge between the nares and the curved nostril rims.
+ for(let i=0;i<142;i++){
+  const a=rand()*tau,t=rand()*1.41,r=.00024+rand()*.00065
+  head.bead(i%3?0x2a292e:0x433d3d,.0288*snout*sin(t)*cos(a),-.012+.01785*(sin(t)*sin(a)-.14*cos(t)),
+   .204+.01785*(cos(t)+.14*sin(t)*sin(a)),r,r*.81,r*.81)
+ }
+ head.thread(0x100e11,[[0,-.012,.2221],[0,-.021,.22],[0,-.029,.216]],.00052,1.65)
+ head.thread(black,[[0,-.026,.217],[0,-.035,.208],[0,-.042,.198]],.00094)
  const ears=[],eyes=[]
+ const glass=new T.MeshStandardMaterial({roughness:.18,vertexColors:true})
  for(const s of [-1,1]){
-  head.bead(0x060609,s*.018*snout,-.011,.217,.009,.005,.003,s*.55,s*.32)
+  head.bead(0x060609,s*.016*snout,-.011,.217,.0089,.0043,.003,s*.55,s*.32)
+  head.thread(0x433f42,[[s*.007*snout,-.01,.221],[s*.016*snout,-.006,.219],
+   [s*.0235*snout,-.006,.2138],[s*.026*snout,-.013,.211]],.00116,.62)
+  head.thread(0x211916,[[s*.013*snout,-.04,.198],[s*.032*snout,-.041,.171],
+   [s*.039*snout,-.047,.143],[s*.05,-.048,.106]],.0015,.41)
+  for(let j=0;j<5;j++){
+   const x=.059+rand()*.01,y=.042+.009*rand()
+   head.thread(j%2?0x372318:0xbfb193,[[s*x,y,.066],[s*(x+.013),y+.012,.079],
+    [s*(x+.019+rand()*.018),y+.019+rand()*.017,.085]],.00028)
+  }
   for(let i=0;i<12;i++){
    const y=-.018-rand()*.022,z=.137+rand()*.044
    const x=s*(.04-(z-.136)*.105-(y+(fox?.022:.016))**2*18)*snout
    head.bead(0x603d2c,x,y,z,.001,.001,.001)
    head.thread(i%3===0?0x533829:0xeadcc1,[[x,y,z],[x+s*.031,y+.002,z+.006],
-    [x+s*(.058+rand()*.042),y-.031*rand(),z-.028*rand()]],.00038)
+    [x+s*(.058+rand()*.042),y+.024-.059*rand(),z+.012-.054*rand()]],.00024)
   }
   const ear=joint(skull,'Pinna',s*.061,.068,-.016)
   ears.push([ear,s])
@@ -331,7 +394,7 @@ export function buildCanid(root,species,x,z,yaw=0){
    [.085,-.01,.031,.016,.013],[.055,0,.043,.022,.007],
    [.018,.003,.047,.029,.004],[-.032,-.008,.048,.034,.002],[-.047,-.01,.001,.001,0]
   ],'y',(p,u,v,f,t)=>{
-   f.set(.005*u,.017,.004)
+   f.set(.003*u,.019,.004).multiplyScalar(1-.72*step(.34,.87,v)*step(.017,.045,p.y))
    const c=color(fox?0x2a1f1a:0x645849).lerp(color(red),step(.12,.033,p.y)*.73)
    if(v>0){
     c.lerp(color(0x391f1b),step(.21,.55,v)*step(.003,.021,p.y))
@@ -339,7 +402,7 @@ export function buildCanid(root,species,x,z,yaw=0){
     c.lerp(color(cream),step(.105,.022,p.y)*step(.15,.61,v)*(.23+.82*abs(u)))
    }
    return c
-  },62000,28,4,(p,u,v,t)=>{
+  },96000,32,4,(p,u,v,t)=>{
    p.x+=(s-1)*(.024*(1-t)**2+.003)
    p.y*=fox?1.12:.91
    p.z-=max(0,v)**3*.028*sin(t*PI)
@@ -353,22 +416,24 @@ export function buildCanid(root,species,x,z,yaw=0){
   socket.thread(black,[[s*.025,.003,-.006],[0,.002,.005],[-s*.021,-.003,-.003],
    [-s*.025,-.009,-.011]],.0022,.35)
   socket.finish()
-  const globe=part(eye)
+  const globe=coat(eye,glass,rand)
   globe.bead(black,0,.001,0,.019,.0098,.0075)
   // A limbal ring, irregular radial iris pigmentation and a dark pupil.
   globe.bead(0x422a16,-s*.002,0,.005,.0106,.009,.004,0,0,0,(p,u,v)=>{
    const r=Math.hypot(p.x+s*.002,p.y)
-   return color(fox?0xb86929:0xe0ab56)
+   return color(fox?0xa3531f:0xba853d)
     .lerp(color(0x362319),step(.0065,.0095,r))
     .multiplyScalar((.68+rand()*.64)*(.9-.4*p.y/.009))
   })
-  globe.bead(0x0b0806,-s*.003,0,.008,fox?.0034:.0056,.0062,.0022)
+  globe.bead(0x0b0806,-s*.003,0,.008,fox?.0026:.0056,.0066,.0022)
+  globe.bead(0x504945,-s*.003,.0036,.0097,.0049,.0017,.00048,0,.18)
+  globe.bead(0xb1a798,-s*.003,-.0056,.009,.0024,.00072,.00035)
   globe.thread(0x1f130c,[[s*.02,.003,-.002],[s*.006,.009,.005],[0,.009,.008],
    [-s*.011,.005,.006],[-s*.018,-.002,.002]],.00195,.83)
   globe.thread(0x503025,[[-s*.018,-.002,.002],[0,-.008,.007],[s*.009,-.006,.004],
    [s*.02,.003,-.002]],.0015,.7)
   globe.finish()
-  const sparkle=mesh(eye,new T.SphereGeometry(.0016,8,6),new T.MeshBasicMaterial({color:0xfff8e2}))
+  const sparkle=mesh(eye,new T.SphereGeometry(.00125,8,6),new T.MeshBasicMaterial({color:0xfff8e2}))
   sparkle.position.set(-.003-s*.002,.0033,.0101)
  }
  head.finish()

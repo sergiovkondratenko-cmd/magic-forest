@@ -11,7 +11,8 @@ const bark=[0x694e36,0x846045,0x453123,0x9a7541,0x5a4723,0xbd945c]
 // Emit a single indexed mesh. Ring tangents keep fine fibres rounded even
 // where the weave changes direction. Share completed meshes across colonies.
 function basket(rng){
-  const P=[],C=[],I=[]
+  const P=[],C=[],I=[],coarse=[]
+  let fine=false,strand=0
   function ring(points,prev,color,light=1){
     const at=P.length/3,n=points.length,c=new T.Color(color).multiplyScalar(light)
     for(let i=0;i<n;i++){
@@ -20,11 +21,15 @@ function basket(rng){
       if(prev!==undefined){
         const j=(i+1)%n
         I.push(prev+i,prev+j,at+i,prev+j,at+j,at+i)
+        if(!fine)coarse.push(prev+i,prev+j,at+i,prev+j,at+j,at+i)
       }
     }
     return at
   }
   function thread(path,r,color,sides=3){
+    // Retain all structural stems, with one in eight fine fibres in
+    // the distance. Both index buffers share the same surface normals.
+    fine=!Array.isArray(r)&&strand++%8!==0
     let prev,normal
     for(let i=0;i<path.length;i++){
       const axis=path[Math.min(path.length-1,i+1)].clone().sub(path[Math.max(0,i-1)]).normalize()
@@ -39,6 +44,7 @@ function basket(rng){
       }
       prev=ring(p,prev,color,.8+.33*rng())
     }
+    fine=false
   }
   function finish(){
     const g=new T.BufferGeometry()
@@ -52,10 +58,25 @@ function basket(rng){
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     g.setIndex(I)
     g.computeVertexNormals()
-    return g
+    const far=new T.BufferGeometry()
+    far.attributes={...g.attributes}
+    far.setIndex(coarse)
+    return [g,far]
   }
   return {ring,thread,finish}
 }
+function woven(pair,material,range){
+  const lod=new T.LOD()
+  const compact=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches
+  for(const [i,g] of pair.entries()){
+    const mesh=new T.Mesh(g,material)
+    mesh.userData.passable=true
+    mesh.visible=i===0
+    lod.addLevel(mesh,i*range*(compact?.72:1),.08)
+  }
+  return lod
+}
+
 const points=(n,fn)=>Array.from({length:n},(_,i)=>fn(i/(n-1)))
 function pouch(rng){
   const {ring,thread,finish}=basket(rng)
@@ -113,6 +134,10 @@ function pouch(rng){
       return p
     })
     thread(path,(thick?.0032:.0017)*(.57+rng()),straw[i%6])
+  }
+  for(let i=0;i<600;i++){
+    const a=tau*rng(),t=hole+.017+rng()*2.5,d=.23*(rng()-.5)
+    thread(points(4,u=>skin(a+u*d,t-.017*u,.009+.017*u*u)),.0014,straw[i%6])
   }
   // A reinforced fold of stems and strands projects from the lower lip.
   // The remiz can grip this fold while leaning into the entrance.
@@ -191,6 +216,13 @@ function cup(rng,eggs){
     const a=rng()*tau,h=.1+rng()*.14
     thread(points(5,u=>radial(a+u*.34,.324+.028*rng(),h+.04*u)),.012,i%2?0x737639:0x9c984d)
   }
+  // Stray filaments catch along the rim. Their tips curl over the
+  // thicker weave and into the darker lining of the cup.
+  for(let i=0;i<390;i++){
+    const a=tau*rng(),r=.204+.085*rng(),y=.298+.043*rng()
+    thread(points(5,u=>radial(a+u*.28,r+.057*u*cos(i),y+.037*sin(PI*u)-.031*u)),
+      .0011+.0016*rng(),straw[i%6])
+  }
   if(eggs)for(let i=0;i<4;i++){
     const p=radial(i*2.4,i===0?0:.118,.25)
     let last
@@ -244,9 +276,98 @@ export function nestKit(rng){
   const cache=new Map()
   return function make(kind){
     if(!cache.has(kind))cache.set(kind,kind==='reed'?pouch(rng):cup(rng,kind==='eggs'))
-    const mesh=new T.Mesh(cache.get(kind),material)
+    const mesh=woven(cache.get(kind),material,7.4)
     mesh.userData.passable=true
     mesh.name=kind==='reed'?'Подвесное гнездо ремеза':'Гнездо в развилке'
     return mesh
   }
+}
+
+// Continuous hazel branch beneath the two storytellers. Shallow fissures
+// taper into the bark and leaf blades fold along the vein at their centre.
+export function hazel(parent,rng){
+  const {ring,thread,finish}=basket(rng)
+  const main=[[0,-.2,0,.235],[.276,3.48,0,.205],[.42,6.7,.01,.178],
+    [2.34,7.68,0,.168],[2.85,7.68,0,.153],[3.35,7.68,0,.146],[4.31,7.96,.03,.132],
+    [5.22,7.68,0,.13],[5.72,7.68,0,.115],[6.25,7.68,0,.102],[7.07,7.46,.1,.066],[7.83,7.63,.21,.023]]
+  const curve=new T.CatmullRomCurve3(main.map(p=>V(...p)))
+  const radii=t=>{
+    const a=t*(main.length-1),i=Math.min(Math.floor(a),main.length-2)
+    return main[i][3]+(main[i+1][3]-main[i][3])*(a-i)
+  }
+  const path=points(82,t=>curve.getPoint(t))
+  thread(path,points(82,t=>radii(t)*(1+.067*(rng()-.5))),0x745339,21)
+  for(let i=0;i<561;i++){
+    const start=.24+.73*rng(),length=.023*rng()+.011,angle=i*2.4
+    const lichen=i%7===0
+    const line=points(6,u=>{
+      const t=start+length*u,d=curve.getTangent(t)
+      const n=d.clone().cross(V(0,0,1)).normalize()
+      const v=d.clone().cross(n)
+      const a=angle+.098*sin(i+3*u)+.31*u,r=radii(t)
+      return curve.getPoint(t).addScaledVector(n,r*cos(a)).addScaledVector(v,r*sin(a))
+    })
+    thread(line,lichen?.017:.004+.006*rng(),lichen?0x89905a:bark[i%6])
+  }
+  for(let j=0;j<3;j++){
+    const s=j===1?1:-1,x=j===1?6.25:.42,y=j===1?7.68:6.7
+    const end=V(x+1.2*s,y+.26,j===2?-2.4:j===1?-.48:.26)
+    const twig=V(x,y,0)
+    thread([twig,twig.clone().lerp(end,.5),end],[.086,.052,.008],0x695032,8)
+    for(let k=0;k<9;k++){
+      const origin=twig.clone().lerp(end,.27+.089*k)
+      const a=k*2.4,d=V(.48*s,.42*sin(a),.34*cos(a))
+      const side=d.clone().cross(V(0,.7,1)).normalize()
+      const spine=u=>origin.clone().addScaledVector(d,u).add(V(0,.122*sin(u*PI),0))
+      thread(points(8,spine),.009,0x768830)
+      let prev
+      for(let b=0;b<=19;b++){
+        const u=.22+.78*b/19
+        const w=(.151+.009*cos(PI*b))*Math.max(0,sin((u-.22)*PI/.78))**.79
+        const p=spine(u)
+        const edge=sign=>p.clone().addScaledVector(side,sign*w).add(V(0,-.27*w,0))
+        prev=ring([edge(1),p.clone(),edge(-1),p.clone().add(V(0,-.003,0))],prev,
+          k%3?0x547631:0x668538,.89+.16*cos(b*2.1))
+        if(b%3===0&&w>.045)for(const sign of [-1,1]){
+          const tip=spine(u+.068).addScaledVector(side,sign*w*.83).add(V(0,-.17*w,0))
+          thread([p,p.clone().lerp(tip,.46).add(V(0,.012,0)),tip],.005,0x889742)
+        }
+      }
+    }
+  }
+  const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:down(rng)})
+  mat.color.multiplyScalar(1.32)
+  const branch=woven(finish(),mat,25)
+  branch.userData.passable=true
+  parent.add(branch)
+}
+
+
+// Fine bent blades and two pale duck eggs sit in the coarse load-bearing
+// reeds already used by house 15. Keep this layer out of the sweep index.
+export function duckLining(parent,frame,rng){
+  const {ring,thread,finish}=basket(rng)
+  for(let i=0;i<670;i++){
+    const a=tau*rng(),span=.46+.94*rng(),r=1.96+1.33*rng()
+    const y=.81+.64*rng()-.68*Math.abs(r-2.55)
+    thread(points(8,t=>{
+      const u=a+span*t,k=r+.153*sin(7*u+i)+.22*t*t
+      return V(k*cos(u),y+.117*sin(3*t+i)+.087*cos(10*t),k*sin(u))
+    }),.013+.029*rng(),i%5?straw[i%6]:bark[i%6],4)
+  }
+  for(const s of [-1,1]){
+    let last
+    const p=V(s*1.3,1.31,1.4)
+    for(let i=0;i<=20;i++){
+      const a=PI*(i/20-.5),r=.48*cos(a)*(1-.13*sin(a))
+      const row=points(29,t=>V(r*cos(t*tau),.61*sin(a),-r*sin(t*tau))
+        .applyAxisAngle(V(0,0,1),s*.39).add(p)).slice(0,-1)
+      last=ring(row,last,0xe6e4c5,.9+.19*sin(a))
+    }
+  }
+  const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,map:down(rng)})
+  mat.color.multiplyScalar(1.42)
+  const reeds=woven(finish(),mat,36)
+  reeds.applyMatrix4(frame)
+  parent.add(reeds)
 }

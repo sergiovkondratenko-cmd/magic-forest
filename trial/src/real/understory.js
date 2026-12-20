@@ -687,3 +687,6 @@ export function understory(parent,{ground,clear,path,materials={}}){
   update(0)
   return {update,mushroomView}
 }
+
+// Also used by the streaming forest floor in the full atlas.
+export {leafMaterial,sedge,fern,bramble,sorrel,litter,twig,stone,boletus,boleteMaterial}

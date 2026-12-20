@@ -1,3 +1,4 @@
+import {forestLens} from './lens.js'
 import {meadowLife} from './meadow.js'
 import * as T from 'three'
 import {soundscape} from './sounds.js'
@@ -16,22 +17,22 @@ function error(msg){
 }
 function game(){
  const coarse=matchMedia('(pointer:coarse)').matches
- const gl=canvas.getContext('webgl2',{antialias:!coarse,alpha:false,powerPreference:'high-performance'})
+ const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'})
  if(!gl)return error('Откройте страницу в современном Safari или Chrome с включённым WebGL 2.')
  const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false})
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();error('Графика приостановлена. Возвращаемся в лес…')})
  canvas.addEventListener('webglcontextrestored',()=>location.reload())
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(65,1,.055,8000),setSky=sky(scene)
  function resize(){
-  renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1.42:1.7,Math.sqrt(2400000/(innerWidth*innerHeight))))
+  renderer.setPixelRatio(Math.min(devicePixelRatio,coarse?1.42:1.7,Math.sqrt((coarse?840000:2150000)/(innerWidth*innerHeight))))
   renderer.setSize(innerWidth,innerHeight,false)
   camera.aspect=innerWidth/innerHeight
   camera.fov=camera.aspect<1?79:64
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.8'
- try{const value=JSON.parse(localStorage.getItem(store)??localStorage.getItem('forest.atlas02.settings.7'));if(value)Object.assign(settings,value)}catch{}
+ const settings=defaults(),store='forest.atlas02.settings.9'
+ try{const value=JSON.parse(localStorage.getItem(store)??localStorage.getItem('forest.atlas02.settings.8')??localStorage.getItem('forest.atlas02.settings.7'));if(value)Object.assign(settings,value)}catch{}
  const clock=clockUI()
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  const onMeadow=meadowLife(scene,world)
@@ -51,6 +52,7 @@ function game(){
   renderer.setRenderTarget(rt);renderer.render(scene,ortho);renderer.setRenderTarget(null);rt.dispose()
  }
  bake()
+ const draw=forestLens(renderer,scene,camera,coarse)
  const pressed=new Set(),axes={forward:0,right:0,lift:0}
  let modal=null,timer,drag,stick
  function tip(msg){
@@ -134,6 +136,10 @@ function game(){
    else player.shelter()
   }else if(!p.flight){
    const [x,y,h]=world.nearest(p.x,p.y);player.settle(x,y,h,p.z)
+  }else if(p.selected===2&&!p.other){
+   const stage=p.focus
+   player.visit(2)
+   for(let i=0;i<stage;i++)player.detail()
   }else if([19,22,23,29,31].includes(p.selected)){
    const alt=p.other
    player.visit(p.selected)
@@ -245,7 +251,20 @@ function game(){
   camera.position.set(p.x,p.z,-p.y)
   camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
   const near=p.z>1570?2:.055
-  if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
+  let fov=camera.aspect<1?79:64,focus=0
+  if(p.selected===2&&!player.inside()&&!p.other){
+   const profile=p.focus===1
+   const [x,y,,,,z]=profile?world.ctx.views.visitor.profile:world.ctx.views.visitor.view
+   const framing=profile?(camera.aspect<1?58:25):(camera.aspect<1?78:45)
+   const moved=Math.hypot(p.x-x,p.y-y,p.z-z)
+   fov=T.MathUtils.lerp(framing,fov,T.MathUtils.smoothstep(moved,.05,1.3))
+   if(profile&&moved<.08)focus=.67*world.ctx.scale(2)/world.ctx.metresPerUnit
+  }
+  if(p.selected===19&&!p.other){
+   const {milkView:[x,y,,,,z],milkDistance}=world.systems.plants.api
+   if(Math.hypot(p.x-x,p.y-y,p.z-z)<.08)focus=milkDistance
+  }
+  if(camera.near!==near||camera.fov!==fov){camera.near=near;camera.fov=fov;camera.updateProjectionMatrix()}
   if(setSky(camera,player.inside(),!!p.cabin,clock.tick())){
    bake()
    setSky(camera,player.inside(),!!p.cabin,clock.tick())
@@ -268,14 +287,15 @@ function game(){
    $('angle').hidden=!label
    if($('angle').textContent!==label)$('angle').textContent=label
   }
-  renderer.render(scene,camera)
+  draw(player.inside(),focus)
   if(!$('loading').hidden)$('loading').hidden=true
   requestAnimationFrame(frame)
  }
  // Bookmarks use the same actions as the map, including the fish camera.
  function bookmark(spot=location.hash.slice(1)){
-  const route=new Map([['meadow',[21]],['trail',[35]],['cave',[35,'otherView']],['hollow',[22,'shelter']],
-   ['hedgehog',[2]],['news',[25,'otherView']],['mother',[26,'shelter','detail']],['pike',[3,'shelter','shelter']],
+  const route=new Map([['meadow',[21]],['trail',[35]],['cave',[35,'otherView']],['hollow',[22,'shelter','detail']],
+   ['hedgehog',[2]],['profile',[2,'detail']],['door',[2,'detail','detail']],
+   ['mushrooms',[19]],['village',[4]],['river',[11]],['bridge',[10]],['rocks',[29]],['news',[25,'otherView']],['mother',[26,'shelter','detail']],['pike',[3,'shelter','shelter']],
    ['kits',[7,'detail']],['reed',[15,'detail']],['birds',[24,'detail']],['grove',[20,'detail']],
    ['wolf',[33,'shelter','detail']],['fox',[32,'shelter','detail']],['bottom',[17,'detail']]])
   if(spot==='attic'){close();player.cottage(0);player.otherView()}

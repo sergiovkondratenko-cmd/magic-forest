@@ -371,7 +371,23 @@ export function buildLodge(c){
     g.computeVertexNormals()
     g.rotateY(yaw).translate(x,0,-y)
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
-    if(meshData!==soft)grain(mat)
+    if(meshData!==soft){
+      grain(mat)
+      // Dark wet wood at the waterline dries in patches above the high
+      // water mark. The same grain breaks up the highlight on wet clay.
+      const finish=mat.onBeforeCompile
+      mat.customProgramCacheKey=()=>'wet-willow'
+      mat.onBeforeCompile=shader=>{
+        finish(shader)
+        shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+          float damp=1.-smoothstep(.08,1.78,denP.y+1.45*broad+.58*speck);
+          diffuseColor.rgb*=mix(vec3(1.),vec3(.54,.62,.64),damp);
+        `).replace('#include <opaque_fragment>',`
+          float sheen=1.-abs(dot(normal,normalize(vViewPosition)));
+          outgoingLight+=diffuseColor.rgb*damp*sheen*sheen*(.62+speck);
+          #include <opaque_fragment>`)
+      }
+    }
     const mesh=new T.Mesh(g,mat)
     mesh.name=label
     if(meshData===soft)mesh.userData.foliage=true

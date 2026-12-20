@@ -506,11 +506,12 @@ function check(name){
   verifyTree()
   verifyPlants()
   verifyMotion()
+  verifyThreshold()
   verifyInteriors()
   verifySeventhWalk()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 08 / default')
+check('3D 09 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -545,6 +546,36 @@ console.log('Verified 25 halls, all 40 tunnels, rabbit home, dry lodge, level by
 
 // Use the actual controller for every drive, including the transitions across
 // the lake shore and under water without a separate vertical input.
+function verifyThreshold(){
+  const guest=world.ctx.views.visitor,player=createWalker(world),p=player.state
+  const camera=new PerspectiveCamera(45,1,.055,8000)
+  const centre=systems.homes.group.getObjectByName('Землянка Ежа / порог')
+  assert.equal(centre.position.x,sites[2][0])
+  assert.equal(-centre.position.z,sites[2][1])
+  const preview=()=>camera.position.set(p.x,p.z,-p.y)
+  player.visit(2)
+  assert.equal(player.detailLabel(),'К Ежу')
+  player.detail();preview();guest.update(camera,0)
+  assert(guest.play.watching&&guest.play.pose.stand===0)
+  assert.equal(player.detailLabel(),'Открыть дверь')
+  player.detail();preview()
+  let presses=0
+  for(let j=1;j<=250;j++){
+    guest.update(camera,j/20)
+    const {reach,press}=guest.play.pose
+    if(reach===1&&press===1){
+      assert(guest.contactError()<.001,'grip missed by '+guest.contactError()+' metres')
+      presses++
+    }
+    if(j===162)assert.equal(guest.play.pose.open,1)
+  }
+  assert(presses>5&&!guest.play.running)
+  assert.equal(guest.play.pose.open,0)
+  camera.position.set(750,150,-820)
+  guest.update(camera,13)
+  assert(!centre.getObjectByName('Ёж').visible)
+}
+
 function verifyMotion(){
   const player=createWalker(world),p=player.state
   const unit=settings.unit

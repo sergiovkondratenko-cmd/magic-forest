@@ -1,6 +1,7 @@
 import {buildHollow} from './hollow.js'
 import {houseProfile} from './house-profile.js'
-import {woodFinish} from './joinery.js'
+import {woodFinish,curtainPanel} from './joinery.js'
+import {glassFinish} from './facades.js'
 import {buildCanid} from './canids.js'
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
@@ -51,8 +52,15 @@ export function buildCabin(c,spec){
  const accent=hedgehog?'#927038':fox?'#b64d39':wolf?'#3f6170':
   ['#71678d','#915d36','#bd6650','#46616d','#648672','#de9727','#926142','#b45637','#628852','#ba724c'][key%10]
  const mat=new T.MeshStandardMaterial({roughness:.78})
+ const glass=glassFinish(false)
  const fire=new T.MeshBasicMaterial({color:0xffda88})
- const umber=new T.MeshBasicMaterial({color:0x160b07,transparent:true,opacity:.18,depthWrite:false})
+ const umber=new T.MeshBasicMaterial({color:0x160b07,transparent:true,opacity:.29,depthWrite:false})
+ umber.onBeforeCompile=s=>{
+  const header='varying vec2 shadowFoot;\n'
+  s.vertexShader=header+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nshadowFoot=position.xz;')
+  s.fragmentShader=header+s.fragmentShader.replace('#include <color_fragment>',
+   '#include <color_fragment>\ndiffuseColor.a*=1.-smoothstep(.22,1.,length(shadowFoot));')
+ }
  // Distinct timber, cut-stone and fabric surfaces share local lighting.
  function finish(kind){
   const m=mat.clone()
@@ -66,15 +74,30 @@ export function buildCabin(c,spec){
     #endif`)
    s.fragmentShader='varying vec3 board; uniform sampler2D rockPhoto;\n'+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 p=board;
-    vec2 a=vec2(p.x+p.z,p.y-.12*p.z);
-    float grit=fract(sin(dot(floor((a+p.zx*.35)*880.),vec2(41.7,21.2)))*4948.);
-    ${kind==='rock'?'diffuseColor.rgb*=.5+texture2D(rockPhoto,a*.56).rgb*2.2;':'diffuseColor.rgb*=.86+.055*sin(p.x*780.)+.14*grit+.10*texture2D(rockPhoto,p.xz*1.1).g;'}
+    vec2 a=vec2(p.x+.58*p.z,p.y+.72*p.z);
+    float grit=texture2D(rockPhoto,a*1.65).g;
+    ${kind==='rock'?`
+     float rock=texture2D(rockPhoto,a*.53).g;
+     diffuseColor.rgb*=.48+1.72*rock+.56*grit;
+    `:kind==='plaster'?`
+     diffuseColor.rgb*=.72+.88*texture2D(rockPhoto,a*.37).g+.43*grit;
+    `:`
+     vec2 loom=vec2(p.x+.31*p.z,p.y-.89*p.z)*794.;
+     float weave=sin(loom.x+.78*sin(.5*loom.y))*cos(loom.y);
+     float attenuation=1.-smoothstep(1.,3.1,length(fwidth(loom)));
+     diffuseColor.rgb*=.9+.37*grit+.19*weave*attenuation;
+    `}
     diffuseColor.rgb*=.65+.35*smoothstep(0.,.38,board.y+.1);
    `)
   }
   return m
  }
- const timber=woodFinish(),cloth=finish('cloth'),masonry=finish('rock')
+ const timber=woodFinish(),cloth=finish('cloth'),masonry=finish('rock'),plaster=finish('plaster')
+ const curtains=[curtainPanel(-1),curtainPanel(1)]
+ const linen=finish('cloth')
+ linen.vertexColors=true
+ linen.side=T.DoubleSide
+ const detail=new T.BoxGeometry(),peg=new T.CylinderGeometry(1,1,1,7)
  const cube=new T.BoxGeometry(),rounded=new RoundedBoxGeometry(1,1,1,2,.09)
  const sphere=new T.SphereGeometry(1,18,12),small=new T.SphereGeometry(1,9,6),cyl=new T.CylinderGeometry(1,1,1,24)
  const ring=new T.TorusGeometry(1,.08,6,32),cone=new T.CylinderGeometry(.05,1,1,16)
@@ -243,7 +266,7 @@ export function buildCabin(c,spec){
   for(const [a,b] of panels){
    if(b-a<.004)continue
    const l=b-a,x=(a+b)/2
-   box(rock?'#625951':den||fox?dark:neutral,x,h*.5,0,l,h,.14,rock?masonry:den||fox?timber:cloth)
+   box(rock?'#625951':den||fox?dark:neutral,x,h*.5,0,l,h,.14,rock?masonry:den||fox?timber:plaster)
    if(rock){
     for(let j=0;j<9;j++){
      const m=Math.ceil(l/.81),width=l/m
@@ -292,16 +315,22 @@ export function buildCabin(c,spec){
     const side=Math.abs(x)>w-.01,y=shellPlan.h*met*(side?.50:angle===PI?.52:.47)
     const rx=(side?3.78:angle===PI?3.68:3.8)*met/2,ry=(side?4.45:angle===PI?4.05:4.25)*met/2
     box(dark,0,y,.128,rx*2+.155,ry*2+.151,.098)
-    box(lampColor,0,y,.186,rx*2,ry*2,.05,fire)
+    box(cream,0,y,.186,rx*2,ry*2,.05,glass)
     for(let i=-1;i<=1;i++){
      box(wood,rx*i,y,.244,.046,ry*2+.085,.082)
      box(wood,0,y+ry*i,.24,rx*2+.048,.046,.08)
     }
+    const pole=rx+.284
+    put(peg,dark,0,y+ry+.109,.275,.019,pole*2,.019,timber,[0,0,PI/2])
     for(const s of [-1,1]){
-     const u=s*(rx+.042)
-     for(let i=0;i<5;i++)orb(accent,u+s*i*.043,y+.04,.23+.02*(i%2),.043,ry+.055+rand()*.031,.046,cloth)
-     box(brass,u+s*.084,y-.14,.293,.234,.045,.03)
-     daisy(u+s*.085,y-.14,.314,.068,bone)
+     const u=s*(rx+.074)
+     orb(brass,s*pole,y+ry+.109,.275,.038)
+     for(let i=0;i<5;i++)put(ring,brass,u+s*(i-3)*.075,y+ry+.082,.275,
+      .033,.039,.061,mat,[0,PI/2,0])
+     put(curtains[s>0?1:0],accent,u,y+.021,.271,.332,2*ry+.103,.099,linen)
+     put(detail,brass,u,y-.107,.319,.182,.039,.023,mat)
+     daisy(u,y-.107,.336,.061,bone)
+     for(let j=0;j<2;j++)put(paint,brass,u+.027*j,y-.202-j*.05,.326,.014,.075,.018)
     }
     box(oak,0,y-ry-.076,.19,rx*2+.25,.069,.313)
     if(angle===0)flower(Math.sign(-x)*.193,y-ry-.04,.244)
@@ -321,7 +350,7 @@ export function buildCabin(c,spec){
   const end=new T.ExtrudeGeometry(gable,{depth:.11,bevelEnabled:false})
   const rows=Math.ceil(b*2/.23)
   for(const s of [-1,1]){
-   put(end,fox?'#c88650':neutral,0,0,s*b-.055,1,1,1,fox?timber:cloth)
+   put(end,fox?'#c88650':neutral,0,0,s*b-.055,1,1,1,fox?timber:plaster)
    box(wood,s*a,knee/2,0,.11,knee,2*b)
    box(dark,s*(a-.04),knee-.062,0,.15,.12,2*b)
    for(let i=0;i<rows;i++)
@@ -419,7 +448,14 @@ export function buildCabin(c,spec){
    const n=Math.ceil((z1-z0)/.223)
    for(let i=0;i<n;i++){
     const z=z0+(z1-z0)*(i+.5)/n
-    box(choose([wood,'#986440','#a76a40','#945d38']),(l+r)/2,-.024,z,r-l,.048,(z1-z0)/n-.005)
+    const pitch=(z1-z0)/n,offset=(i*1.618+key*.2)%1
+    const cuts=r-l>3.1?[l,l+(r-l)*(.23+.54*offset),r]:[l,r]
+    for(let j=1;j<cuts.length;j++){
+     const x=cuts[j-1],x1=cuts[j]
+     box(choose([wood,'#986440','#a76a40','#945d38']),(x+x1)/2,-.024,z,x1-x-.004,.048,pitch-.005)
+     for(const u of [x+.063,x1-.063])for(const sign of [-1,1])
+      put(peg,'#583d29',u,.0007,z+pitch*.276*sign,.009,.002,.009,mat)
+    }
    }
   }
   if(top){
@@ -466,7 +502,13 @@ export function buildCabin(c,spec){
    }
    if(main){
     for(let i=-3;i<=3;i++)box(wood,i*.14,.95,b-.145,.136,1.91,.11)
-    for(const y of [.25,1.47])box(iron,0,y,b-.21,1,.084,.04)
+    for(const y of [.25,1.47]){
+     box(iron,0,y,b-.21,1,.084,.04)
+     for(let j=-3;j<=3;j++)orb(j%3?'#73513b':brass,j*.14,y,b-.231,.017,.017,.012)
+     put(detail,iron,-.489,y,b-.235,.06,.177,.046,mat)
+    }
+    put(detail,iron,.31,.886,b-.215,.086,.208,.04,mat)
+    rim(brass,.31,.91,b-.246,.067)
     orb(brass,.31,.91,b-.257,.056)
     for(const s of [-1,1])box(dark,s*.55,.97,b-.145,.12,1.99,.19)
     box(dark,0,1.98,b-.145,1.22,.13,.22)
@@ -755,7 +797,14 @@ export function buildCabin(c,spec){
   for(const s of [-1,1]){
    disk(cream,.36*s,.761,.04,.177,.014,mat)
    rim(bone,.36*s,.77,.04,.167,true)
+   // Glazed mugs, a dark tea surface and a slice of buttered bread.
    disk(accent,.27*s,.83,-.229,.066,.17,mat)
+   disk('#492318',.27*s,.916,-.229,.059,.003,mat)
+   rim(bone,.27*s,.918,-.229,.064,true)
+   put(ring,accent,.334*s,.843,-.229,.046,.054,.108,mat)
+   orb('#a0642c',.36*s,.789,.04,.115,.028,.076,mat,[0,.32*s,0])
+   orb('#e0a752',.36*s,.804,.04,.105,.023,.068,mat,[0,.32*s,0])
+   put(detail,'#ffe2a6',.36*s,.827,.04,.081,.013,.051,mat,[0,.2*s,0])
   }
   basket(0,.76,0,.168,produce)
  }
@@ -981,7 +1030,7 @@ export function buildCabin(c,spec){
   // The furniture footprints, shelves and counters are solid. Do not index
   // every stitch, oat, nut, cut flower or strand of yarn as a separate wall.
   if(shape===rounded)mesh.userData.collisionGeometry=cube
-  mesh.userData.passable=shape===paint||shape===small||shape===ring||shape===sphere||shape===cone
+  mesh.userData.passable=curtains.includes(shape)||shape===detail||shape===peg||shape===paint||shape===small||shape===ring||shape===sphere||shape===cone
   root.add(mesh)
  }
  function inWell(a,b){
@@ -1042,6 +1091,7 @@ export function buildCabin(c,spec){
  let last=-1
  function update(camera,t){
   const {x,y,z}=camera?.position||root.position,index=locate(x,-z,y)
+  glass.userData.day.value=root.parent?.userData.outdoor?.light.value??1
   if(last!==index){
    last=index
    const room=rooms[index]

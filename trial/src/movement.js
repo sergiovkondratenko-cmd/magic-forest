@@ -28,13 +28,14 @@ export function createWalker(world){
   Object.assign(state,{x,y,yaw:Math.atan2(tx-x,ty-y),pitch,flight:!!height,selected:id,anchor:null,other:false})
  }
  function visit(id){
+  if(id===2)world.ctx.views.visitor.action(-1)
   const {land}=world.systems
   const custom={
    3:[365,1108,695,1057,-.39,137],8:[1342,850,1180,844,-.31,58],
    9:[1388,758,1290,982,-.28,76],10:[1094,748,1052,843,.04],11:[905,705,800,851,-.8,192],
    12:[641,730,576,820,.01],13:[390,848,390,853,-.66],14:[266,710,268,727,-.78,18],
    16:[14,554,14,640,-.17],17:[384,528,238,716,-.08],
-   18:[473,561,318,628,-.12],19:[725,525,724,531,-.31,world.ctx.surface(725,525)+3.1],
+   18:[473,561,318,628,-.12],19:world.systems.plants.api.milkView,
    20:[...land.api.hillSpawn,.14],21:[235,390,215,422,-.17],
    24:[467,240,676,522,.235],28:[1284,553,1284,565,.05],
    29:[818,1040,1440,443,-.31,812*world.settings.relief],30:[...land.api.gorgeSpawn,.11],
@@ -185,6 +186,7 @@ export function createWalker(world){
   const {waterlife,views}=world.ctx,plants=world.systems.plants.api,id=state.selected
   if(state.rabbit)return [['К маме-зайчихе',views.rabbit.motherView],['В общую комнату',views.rabbit.view]]
   if(inside())return []
+  if(id===2)return [['К Ежу',views.visitor.profile],['Открыть дверь',views.visitor.view]]
   if([3,9,11,17].includes(id))return [['Жизнь на дне',waterlife.bottom?.[id]],['У поверхности',waterlife.surface?.[id]]]
   if(id===7)return [['К бобрятам',views.lodge.kitsView]]
   if(id===15)return [['Гнёзда в камышах',plants.reedNestView]]
@@ -209,6 +211,7 @@ export function createWalker(world){
   if(!view)return id&&visit(id)
   if(state.rabbit)chamber(view,true)
   else pose(...view,id)
+  if(id===2)world.ctx.views.visitor.action(stage)
   state.focus=state.rabbit?(stage+1)%2:stage+1
  }
  function nextRoom(move){
@@ -263,7 +266,7 @@ export function createWalker(world){
   if(state.cabin)return nextRoom(false)
   if(state.rabbit){const [a,b]=world.ctx.views.rabbit.levels;return state.z-eye()<(a+b)/2?'Наверх':'На нижний этаж'}
   return inside()?'':angles[state.selected]?.[state.other?1:0]||''}
- function overview(){pose(55,683,760,578,-.013,296)}
+ function overview(){pose(-96,740,707,600,-.06,344)}
  function top(aspect,fov){
   const z=Math.max(H-Y0,(W-X0)/aspect)*.55/Math.tan(fov*Math.PI/360)+955*world.settings.relief
   pose((W+X0)/2,(H+Y0)/2,(W+X0)/2,H,-Math.PI/2,z)
@@ -335,7 +338,8 @@ export function createWalker(world){
   }else p.anchor=null
   const length=Math.max(1,Math.hypot(forward,right))
   const pace=(p.swim?1.42:1.85)/world.settings.unit
-  const flightSpeed=inside()?14:p.z<0?17:world.portal(p)?16:clamp(p.z*.59,38,455)
+  const macro=p.selected===2&&!p.other||p.selected===19&&!p.other
+  const flightSpeed=inside()?14:macro?Math.min(38,3.5+1.6*Math.hypot(p.x-p.anchor[0],p.y-p.anchor[1],p.z-p.anchor[2])):p.z<0?17:world.portal(p)?16:clamp(p.z*.59,38,455)
   const speed=(p.flight?flightSpeed:pace)*(fast?2.2:1)
   const m=delta*speed/length
   // Three's YXZ camera looks toward (sin(yaw)*cos(pitch),sin(pitch),

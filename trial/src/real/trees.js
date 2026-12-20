@@ -647,3 +647,6 @@ export function forest(parent,site){
     cull(camera);
   }};
 }
+
+// The atlas uses the same species textures on its own survey-scale skeletons.
+export {bark,silverBirch,leafAtlas}

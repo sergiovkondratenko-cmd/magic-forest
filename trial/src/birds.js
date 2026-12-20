@@ -1,13 +1,14 @@
 // The two messengers are posed on a shared hazel branch as on plate 19.
 // Small woodland birds use the elbows of actual trees as landing points.
-import {nestKit} from './nests.js'
+import {plumageMaterial,perchedBird,nestling} from './plumage.js'
+import {nestKit,hazel} from './nests.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const tau=Math.PI*2
 const {sin,cos}=Math
-function parts(material,high,cache=[]){
+function parts(material,cache){
   let k=0
   const shapes=[]
   function paint(g,tone){
@@ -15,13 +16,13 @@ function parts(material,high,cache=[]){
     const rgb=new Float32Array(n*3)
     for(let i=0;i<n;i++)c.toArray(rgb,i*3)
     g.setAttribute('color',new T.BufferAttribute(rgb,3))
+    g.attributes.uv.array.fill(0)
     shapes.push(g)
     return g
   }
   function egg(tone,x,y,z,rx,ry,rz,tilt=0,turn=0,bank=0){
     if(cache[k])return
-    const big=Math.max(rx,ry,rz)>.23
-    const g=new T.SphereGeometry(1,big?18:10,big?12:7)
+    const g=new T.SphereGeometry(1,10,7)
     g.scale(rx,ry,rz).rotateZ(tilt).rotateY(turn).rotateX(bank)
     paint(g.translate(x,y,z),tone)
   }
@@ -31,7 +32,7 @@ function parts(material,high,cache=[]){
     const unit=end.clone().sub(start).normalize()
     const q=new T.Quaternion().setFromUnitVectors(V(0,1),unit)
     const p=start.clone().lerp(end,.5)
-    const g=new T.CylinderGeometry(s,r,start.distanceTo(end),high?9:5)
+    const g=new T.CylinderGeometry(s,r,start.distanceTo(end),6)
     paint(g.applyQuaternion(q).translate(...p),tone)
   }
   function finish(parent,x=0,y=0,z=0){
@@ -63,122 +64,10 @@ const plumage={
 
 // Only the two named storytellers get a slight change of scale.
 export const storyBirdScale=Object.freeze({crow:1.06,magpie:1.04})
-function bird(species,material,cache){
-  const magpie=species==='magpie',story=magpie||species==='crow'
-  const [name,length,cap,coat,belly,wing,bar,bill]=plumage[species]
-  const {egg,rod,finish}=parts(material,story,cache[species]??=[])
-  const group=new T.Group()
-  group.name=name
-  const span=magpie?1.97:species==='robin'?1.02:1.33
-  const scale=(storyBirdScale[species]??1)*length/(span+(story?1:.82))
-  group.scale.setScalar(scale)
-  const feet=story?0x28272a:0x725038
-  for(const side of [-1,1]){
-    const d=.117*side
-    rod(feet,[.08,.44,d],[-.098,.218,d],.038,.025)
-    rod(feet,[-.1,.213,d],[0,.016,d],.026,.018)
-    for(const j of [-1,0,1]){
-      rod(feet,[0,.02,d],[.12,0,d+.05*j],.017,.011)
-      rod(feet,[.12,0,d+.05*j],[.159,-.062,d+.068*j],.011,.003)
-    }
-    rod(feet,[0,.02,d],[-.124,-.044,d],.016,.007)
-  }
-  const legs=finish(group)
-  const body=new T.Group()
-  body.position.set(0,.52,0);group.add(body)
-  egg(coat,-.06,.096,0,.628,.346,.334,.43)
-  egg(belly,.076,.013,0,.5,.304,.319,.37)
-  const bib=species==='robin'?0xd46722:story?cap:belly
-  egg(bib,.276,.193,0,.309,.287,.283,.18)
-  if(species==='thrush')for(let j=0;j<34;j++){
-    const a=(j%7-3)*.332,t=.21+Math.floor(j/7)*.17
-    egg(0x512f18,.159+.357*cos(a)*t,.29-.53*t,.294*sin(a),.022,.046,.017,-.42)
-  }
-  finish(body)
-  // Long graduated rectrices fan for braking. The magpie's tail has a
-  // much longer central pair with blue-green shafts.
-  for(let j=-3;j<=3;j++){
-    const r=span-.26-Math.abs(j)*(magpie?.107:.039)
-    egg(j%2?wing:magpie?0x175558:coat,-r*.49,0,j*.042,r*.54,.027,.072,.056,.029*j)
-  }
-  const tail=finish(body,-.285,-.074,0)
-  for(const s of [-1,1]){
-    egg(wing,-.166,.107,s*.255,.54,.22,.116,.45)
-    for(let j=0;j<9;j++){
-      const x=-.285-j*.051
-      egg(j%2===0?wing:cap,x,.097-j*.022,s*(.323-j*.014),
-        .269,.054,.038,.65-j*.047,.019*j*s)
-    }
-    egg(bar,magpie?.018:-.246,.152,s*.355,magpie?.231:.074,.128,.047,.46)
-    if(species==='chaffinch')egg(0xe4dfc7,-.41,.066,s*.304,.037,.112,.045,.41)
-    for(let i=0;i<6;i++){
-      egg(i%2?coat:wing,-.018-i*.032,.103+i*.035,s*(.338-i*.009),.145,.042,.021,.38)
-    }
-  }
-  const folded=finish(body)
-  const neck=new T.Group()
-  neck.position.set(.363,.414,0)
-  body.add(neck)
-  egg(cap,0,.015,0,.297,.268,.275)
-  egg(cap,-.068,.071,0,.242,.232,.239)
-  if(story){
-    for(let j=0;j<13;j++){
-      const a=j*2.4
-      egg(j%2?cap:0x242830,.155*cos(a),-.161,.176*sin(a),.069,.154,.065,-.21)
-    }
-  }else{
-    egg(bib,.127,-.108,0,.185,.153,.222,.05)
-    if(species==='goldfinch')egg(0xbf3422,.203,.021,0,.119,.203,.197)
-  }
-  for(const s of [-1,1]){
-    if(species==='goldfinch'||species==='remiz')egg(0xf5e8ce,.016,-.062,.202*s,.175,.116,.06,.16)
-    if(species==='chaffinch'||species==='robin')egg(bib,.113,-.075,.172*s,.165,.145,.084)
-    if(species==='remiz')egg(0x1e1816,.102,.019,.197*s,.184,.067,.078,-.08,.33*s)
-    egg(species==='blackbird'?0xe9a42f:0x896e4b,.127,.055,.232*s,.055,.058,.024)
-    egg(0x09090b,.137,.059,.245*s,.046,.048,.027)
-    egg(0xfff8e3,.153,.076,.269*s,.009,.01,.006)
-  }
-  const reach=story?.637:.491
-  rod(bill,[.179,-.013,0],[reach*.693,0,0],.082,.047)
-  rod(bill,[reach*.67,0,0],[reach,-.038,0],.05,.005)
-  finish(neck)
-  rod(bill,[0,-.013,0],[reach*.40-.05,-.011,0],.054,.038)
-  rod(bill,[reach*.4-.05,-.011,0],[reach-.23,.027,0],.042,.003)
-  egg(0x8a3531,.11,.017,0,.102,.016,.027)
-  const jaw=finish(neck,.216,-.075,0)
-  const wings=[]
-  if(!story)for(const side of [-1,1]){
-    egg(wing,0,0,side*.396,.317,.078,.51,0,-.06*side)
-    for(let j=0;j<9;j++){
-      egg(j%2?wing:cap,.142-.074*j,.018,side*(1.019-.053*j),.073,.029,.651,0,-.056*j*side)
-    }
-    egg(bar,-.052,.052,.717*side,.318,.021,.064,0,.13*side)
-    wings.push(finish(body,.044,.218,.19*side))
-  }
-  function animate(t,talk,flap,look,dip=0){
-    body.rotation.z=-.48*flap+.018*sin(4.57*t)+talk*.041-.765*dip
-    neck.rotation.z=.081*cos(4.28*t)+.094*talk-.49*dip
-    neck.rotation.y=.156*sin(2.04*t)+look
-    jaw.rotation.z=-.53*talk
-    tail.rotation.z=.21+.091*sin(t*2.78)-.13*flap+.17*dip
-    legs.visible=flap<.5
-    folded.visible=flap<.29
-    for(let i=0;i<wings.length;i++){
-      const wing=wings[i]
-      wing.visible=flap>.06
-      if(!wing.visible)continue
-      const side=i===0?-1:1,phase=t*(length<.78?57.1:46.3)
-      wing.scale.z=.18+.82*flap*(.94+.06*cos(phase))
-      wing.rotation.set(-side*(.11+flap*1.07*sin(phase)),side*((flap-1)*1.24-.17*cos(phase)),.175*cos(phase),'YXZ')
-    }
-  }
-  return {group,animate,neck,reach,scale}
-}
-
 // Short forked twigs, a caterpillar or reed down are held crosswise.
 // Transfer at the bill tip avoids popping into view during flight.
 function provisions(actor,kind,material,cache){
-  const {rod,egg,finish}=parts(material,false,cache[kind]??=[])
+  const {rod,egg,finish}=parts(material,cache[kind]??=[])
   if(kind==='food'){
     for(let j=-4;j<=4;j++)egg(j===4?0x473b1e:j%2?0x89a129:0xb7bd38,0,-.01-.004*j*j,.039*j,.035,.04,.034)
   }else{
@@ -193,53 +82,21 @@ function provisions(actor,kind,material,cache){
   return item
 }
 
-function young(material,cache){
-  const {rod,egg,finish}=parts(material,false,cache.nestling??=[])
-  const group=new T.Group()
-  egg(0x766149,0,-.061,0,.061,.091,.062)
-  egg(0x8c795f,0,.01,0,.061,.066,.065)
-  for(let i=0;i<17;i++){
-    const a=2.4*i,t=.053+.021*sin(i)
-    const x=.041*cos(a),z=.044*sin(a)
-    rod(i%2?0x87795f:0xb8a588,[x,.036,z],[x-.016,t,z*1.3],.011,.001)
-  }
-  for(const s of [-1,1]){
-    egg(0x120f0c,.021,.028,.056*s,.009,.009,.008)
-    egg(0xf8d594,.024,.032,.063*s,.0018,.0018,.0018)
-    egg(0xac5222,.045,.026,.023*s,.022,.024,.008)
-    rod(0xe6a448,[.024,.023,0],[.093,.044+.035*s,0],.028,.006)
-  }
-  finish(group)
-  return group
-}
 export function buildBirds(c,perches,reeds=[]){
-  const cache={},material=feathers(c.rng(582))
-  const {egg,rod,finish}=parts(material,true)
+  const cache={},material=plumageMaterial(c.rng(582))
+  const glass=new T.MeshStandardMaterial({vertexColors:true,roughness:.21})
+  function bird(species){
+    const span=species==='magpie'?1.97:species==='robin'?1.02:1.33
+    const scale=(storyBirdScale[species]??1)*plumage[species][1]/(span+(storyBirdScale[species]?1:.82))
+    return perchedBird(species,plumage[species],scale,span,material,cache[species]??=[],glass,c.rng(291+species.length))
+  }
   const [ax,ay]=[465.733,275.3295],h=c.base(ax,ay)
   const root=new T.Group()
   root.position.set(ax,h,-ay)
   root.name='Ворона и Сорока'
   c.group.add(root)
-  function stick(points){
-    for(let i=1;i<points.length;i++){
-      const [x,y,z,r]=points[i-1],[u,v,w,s]=points[i]
-      rod(i%2?'#57402c':'#483424',[x,y,z],[u,v,w],r,s)
-    }
-  }
-  // A side shoot grows from the same stool as a registered sapling.
-  stick([[0,-.2,0,.235],[.276,3.48,0,.205],[.42,6.7,.01,.178],
-    [2.34,7.68,0,.168],[3.35,7.68,0,.146],[4.31,7.96,.03,.132],
-    [5.22,7.68,0,.13],[6.25,7.68,0,.102],[7.07,7.46,.1,.066],[7.83,7.63,.21,.023]])
-  for(let j=0;j<3;j++){
-    const s=j===1?1:-1,x=j===1?6.25:.42,y=j===1?7.68:6.7
-    const z=j===2?-2.4:.26
-    stick([[x,y,0,.098],[x+.54*s,y+.18,z*.56,.076],[x+1.2*s,y+.26,z,.017]])
-    for(let k=0;k<9;k++){
-      egg(k%2?'#517323':'#76982e',x+s*(.47+.11*k),y+.24+.16*sin(k*2.4),z*(.38+k*.077),.33,.079,.129,.62*sin(k*2.4),k*2.4)
-    }
-  }
-  finish(root)
-  const crow=bird('crow',material,cache),magpie=bird('magpie',material,cache)
+  hazel(root,c.rng(986))
+  const crow=bird('crow'),magpie=bird('magpie')
   root.add(crow.group,magpie.group)
   crow.group.position.set(2.86,7.833,0)
   magpie.group.position.set(5.72,7.795,0)
@@ -250,7 +107,7 @@ export function buildBirds(c,perches,reeds=[]){
   const rng=c.rng(3667),makeNest=nestKit(c.rng(6147))
   const up=V(0,1,0)
   function colony(kind,species,anchor,yaw,source,first){
-    const actor=bird(species,material,cache)
+    const actor=bird(species)
     const nest=makeNest(kind)
     nest.position.copy(anchor);nest.rotation.y=yaw
     nests.push(nest)
@@ -263,7 +120,7 @@ export function buildBirds(c,perches,reeds=[]){
     const item=provisions(actor,load,material,cache)
     const chicks=[]
     if(load==='food')for(let j=0;j<3;j++){
-      const chick=young(material,cache)
+      const chick=nestling(material,cache.nestling??=[],c.rng(6445))
       chick.position.set(j===1?-.076:.073,.33,j===1?0:j===0?.089:-.085)
       nest.add(chick);chicks.push(chick)
     }
@@ -290,7 +147,7 @@ export function buildBirds(c,perches,reeds=[]){
     const find=new T.Group(),loose=item.clone()
     find.position.copy(b);find.rotation.y=turn[4]
     find.scale.setScalar(actor.scale)
-    const {rod,finish}=parts(material,false,cache.spur??=[])
+    const {rod,finish}=parts(material,cache.spur??=[])
     rod(0x62532f,[0,-.03,0],[.61,.018,0],.043,.021)
     rod(0x785331,[.585,.014,0],[.86,.031,.035],.023,.002)
     finish(find)
@@ -409,21 +266,4 @@ function pulse(t,centre,width){
 function turning(a,b,v){
   const u=Math.min(1,Math.max(v,0))
   return a+Math.atan2(sin(b-a),cos(b-a))*u*u*(3-2*u)
-}
-
-function feathers(rng){
-  const n=128,bytes=new Uint8Array(n*n*4)
-  for(let j=0;j<n;j++){
-    const barbs=.82+.18*rng()
-    for(let i=0;i<n;i++){
-      const k=4*(i+n*j)
-      const luminance=Math.round(255*barbs*(.81+.19*rng()))
-      bytes.set([luminance,luminance,luminance,255],k)
-    }
-  }
-  const map=new T.DataTexture(bytes,n,n)
-  map.generateMipmaps=true
-  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter
-  map.needsUpdate=true
-  return new T.MeshStandardMaterial({map,vertexColors:true,roughness:.86})
 }

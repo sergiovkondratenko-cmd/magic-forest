@@ -35,7 +35,7 @@ function coat(random){
 }
 
 function rodent(random){
-  const pos=[],tints=[],uv=[],triangles=[],weights=[],joints=[],bones=[]
+  const pos=[],tints=[],uv=[],triangles=[],distant=[],fibres=[],normals=[],weights=[],joints=[],bones=[]
   const add=(name,x,y,z,parent=0)=>bones.push({name,x,y,z,parent})-1
   const root=add('body',0,0,0),head=add('neck',0,1.04,.74)
   const tail=add('paddle',0,.47,-1.38),jaw=add('jaw',0,1.02,1.39,head)
@@ -48,21 +48,47 @@ function rodent(random){
     return pos.length/3-1
   }
   // Clockwise around +Z, with the seam hidden on the belly.
-  function rings(n,rows,sample){
+  function rings(n,rows,sample,far=true){
+    const step=n%2?1:2,skip=rows%2?2:1
     for(let i=0;i<rows;i++)for(let k=0;k<=n;k++){
       const a=point(...sample(i,tau*k/n))
       if(i&&k)triangles.push(a-n-2,a-n-1,a, a-n-2,a,a-1)
+      // Reuse exactly the same joint weights and silhouette at long range.
+      if(far&&i&&k&&i%skip===0&&k%step===0){
+        const b=a-(n+1)*skip
+        distant.push(b-step,b,a,b-step,a,a-step)
+      }
     }
   }
-  function oval(j,color,x,y,z,a,b,d,roll=0,pitch=0,n=12,m=8,pelt=false){
+  function tuft(p,col,j,u,v,w,normal,flow,length,width){
+    const dir=flow.addScaledVector(normal,-flow.dot(normal)).normalize()
+    const edge=vec().crossVectors(normal,dir).normalize()
+    dir.addScaledVector(edge,.54*(random()-.5)).addScaledVector(normal,.19+.39*random()).normalize()
+    const tip=p.clone().addScaledVector(dir,length)
+    edge.multiplyScalar(width)
+    col.multiplyScalar(.48+.96*random())
+    const k=point(p.clone().sub(edge),col,j,u,v,w)
+    point(p.clone().add(edge),col,j,u+.002,v,w)
+    point(tip,col.multiplyScalar(random()>.18?1.32:.55),j,u+.001,v-.011,w)
+    fibres.push(k,k+2,k+1)
+    normals.push(normal.x,normal.y,normal.z)
+  }
+  function oval(j,color,x,y,z,a,b,d,roll=0,pitch=0,n=12,m=8,pelt=false,gloss=false){
     const tint=new T.Color(color),q=new T.Quaternion().setFromEuler(new T.Euler(pitch,0,roll))
     rings(n,m+1,(i,r)=>{
       const t=PI*i/m,radius=sin(t)
       const p=vec(sin(r)*a*radius,-cos(r)*b*radius,-d*cos(t)).applyQuaternion(q)
       const col=tint.clone().multiplyScalar(.85+.17*p.y/b)
       p.add(vec(x,y,z))
-      return pelt?[p,col,j,.38+a*r*.38,.11+.39*i/m]:[p,col,j]
-    })
+      return pelt?[p,col,j,.38+a*r*.38,.11+.39*i/m]:[p,col,j,.02,gloss?.006:.02]
+    },a>=.044)
+    if(pelt)for(let i=0;i<Math.floor(3200*(a*b+b*d+a*d));i++){
+      const t=2*random()-1,r=random()*tau,s=sqrt(1-t*t)
+      const p=vec(a*s*cos(r),b*s*sin(r),d*t).applyQuaternion(q).add(vec(x,y,z))
+      const normal=vec(s*cos(r)/a,s*sin(r)/b,t/d).applyQuaternion(q).normalize()
+      const flow=vec(p.x*.35,-.64,-1)
+      tuft(p,tint.clone(),j,.12+.41*random(),.52,1,normal,flow,.02+.043*random(),.002+.002*random())
+    }
   }
   function taper(j,color,from,to,radius,tip=.002,n=5){
     const a=vec(...from),b=vec(...to),dir=b.clone().sub(a).normalize()
@@ -71,7 +97,7 @@ function rodent(random){
     rings(n,2,(i,v)=>{
       const r=i?tip:radius
       return [vec(sin(v)*r,-cos(v)*r,0).applyQuaternion(q).add(i?b:a),tint,j]
-    })
+    },radius>.015)
   }
   // Longitudinal sections run from haunch through the low neck to the
   // blunt muzzle. The undercoat and the separate guard hairs deform with
@@ -96,48 +122,84 @@ function rodent(random){
       .multiplyScalar((.96+.08*m+.071*sin(a*6+3*z)+.042*sin(a*33+t*20))*(.66+.34*ease((p.y-.2)*1.6)))
     return [p,tone,head,a/tau*1.58,.06+.66*t,weight]
   }
-  rings(40,37,(i,a)=>skin(i/36,a))
-  for(let i=0;i<2850;i++){
-    const t=.05+random()*.907,a=tau*random()
-    const [p,col,j,u,v,w]=skin(t,a),width=.003+random()*.011
-    const side=vec(cos(a),sin(a),0).multiplyScalar(width)
-    const q=skin(t-.017-random()*.022,a+.053*sin(a))[0]
-      .addScaledVector(vec(sin(a),-cos(a),0),.015+random()*.029)
-    col.multiplyScalar(.63+random()*.84)
-    const k=point(p.clone().sub(side),col,j,u,v,w)
-    point(p.clone().add(side),col,j,u+.009,v,w)
-    point(q,col.multiplyScalar(1.19),j,u+.004,v-.016,w)
-    triangles.push(k,k+2,k+1)
+  rings(48,47,(i,a)=>skin(i/46,a))
+  // Crisp, short hair along the nasal bridge, longer parted guard hairs
+  // over the shoulder. The eyelids and nostrils need clear silhouettes.
+  for(let i=0;i<11300;i++){
+    const t=.035+random()*.926,a=tau*random()
+    const [p,col,j,u,v,w]=skin(t,a)
+    const muzzle=ease((p.z-1.15)*1.4)
+    const eye=ease(1.6-Math.hypot(abs(p.x)-.43,p.y-1.46,p.z-1.54)*8.8)
+    const across=vec(cos(a),sin(a),0)
+    const along=skin(t+.006,a)[0].sub(skin(t-.006,a)[0])
+    const normal=across.cross(along).normalize()
+    const flow=vec(.24*sin(a),-.25-.29*sin(a)**2,-1)
+    const length=(.071+.087*random())*(1-.72*muzzle)*(1-.93*eye)
+    if(random()<.074)col.lerp(bib,.49)
+    tuft(p,col,j,u,v,w,normal,flow,length,(.003+.005*random())*(1-.52*muzzle))
   }
   // Broad scaly paddle, narrow at the root, oval and quite flat at its tip.
   const paddle=[[-3.19,.14,.04,.016],[-3.1,.135,.24,.052],[-2.96,.13,.34,.07],
     [-2.7,.14,.398,.08],[-2.4,.15,.4,.09],[-2.1,.17,.33,.105],
     [-1.84,.22,.259,.127],[-1.59,.32,.247,.168],[-1.31,.49,.23,.16]]
-  rings(20,paddle.length,(i,a)=>{
+  rings(28,paddle.length,(i,a)=>{
     const [z,y,r,h]=paddle[i],x=r*sin(a)
-    return [vec(x,y-h*cos(a),z),new T.Color('#47372f'),tail,.49+x*.45,.762+(z+3.19)*.12]
+    const col=new T.Color('#4c3c36').lerp(shadow,ease((z+1.89)*2))
+      .multiplyScalar(.78+.32*abs(sin(a))+.11*random())
+    // A raised midrib fades into the tapered tip and sides.
+    const ridge=.017*max(0,-cos(a))**11*sin(PI*i/(paddle.length-1))
+    return [vec(x,y-h*cos(a)+ridge,z),col,tail,.49+x*.45,.762+(z+3.19)*.12]
   })
   oval(jaw,'#9a6e46',0,.954,1.694,.337,.14,.337,0,0,14,9,true)
   oval(head,'#30211b',0,1.004,1.86,.254,.047,.207)
-  oval(head,'#2e251f',0,1.308,1.989,.202,.119,.117,0,-.12,18,10)
+  // Soft nose leather rises above the two mobile whisker pads.
+  oval(head,'#302525',0,1.308,1.989,.202,.119,.117,0,-.12,24,14,false,true)
+  taper(head,'#181112',[0,1.306,2.106],[0,1.171,2.04],.005,.009)
   for(const k of [-1,1]){
-    const ear=add('ear',.476*k,1.52,1.009,head),lid=add('eye',.46*k,1.462,1.55,head)
+    const ear=add('ear',.476*k,1.52,1.009,head),lid=add('eye',.423*k,1.46,1.55,head)
     ears.push(ear);lids.push(lid)
-    oval(ear,'#664026',k*.491,1.591,.996,.143,.175,.09,-k*.42,.36,14,9,true)
-    oval(ear,'#3c251b',k*.505,1.603,1.04,.097,.117,.059,-k*.36,.34)
-    oval(ear,'#a3734c',k*.487,1.569,1.075,.038,.064,.043)
-    oval(head,'#4e321f',k*.399,1.462,1.506,.093,.086,.122,0,0,14,9,true)
-    oval(lid,'#20150d',k*.412,1.46,1.536,.076,.068,.072)
-    oval(lid,'#08090a',k*.428,1.463,1.55,.068,.059,.065)
-    oval(lid,'#fffbee',k*.464,1.489,1.592,.017,.012,.015)
-    oval(head,'#ae8a67',k*.19,1.133,1.862,.24,.159,.199,-k*.2,0,15,10,true)
-    oval(head,'#110f0d',k*.111,1.319,2.074,.048,.027,.024,-k*.35)
-    oval(head,'#cf913c',k*.045,.976,2.064,.044,.085,.041)
+    // Rolled ear rim surrounding a dark concha. The rounded back is
+    // continuous with the front when seen from behind a diving kit.
+    const folds=[[.01,-.006,0x35211a],[.52,.026,0x42251c],[.77,.078,0x966344],
+      [.94,.064,0x704631],[1,.018,0x643c28],[.9,-.046,0x55331d],[.01,-.104,0x482b21]]
+    rings(24,folds.length,(i,a)=>{
+      const [r,d,color]=folds[i]
+      const u=r*cos(a),h=r*sin(a),x=.135*u+.044*k*h
+      const p=vec(.505*k+x+.34*k*d,1.591+.162*h,1.004+d-.41*k*x-.026*h)
+      return [p,new T.Color(color).multiplyScalar(.83+.28*random()),ear]
+    })
+    for(let i=0;i<225;i++){
+      const r=random()*tau,u=cos(r),h=sin(r),x=.126*u+.044*k*h
+      const p=vec(.519*k+x,1.591+.154*h,1.053-.41*k*x-.026*h)
+      tuft(p,hair.clone(),ear,.31,.52,1,vec(u,h,.5).normalize(),vec(k*.22,.82,-1),
+        .015+.036*random(),.0031)
+    }
+    oval(ear,'#815539',k*.489,1.539,1.037,.039,.069,.037,-k*.6,.39)
+    // The recessed orbital rim stays still as the cornea blinks. Reflected
+    // sky sits on its upper edge and a duller amber glint near the bottom.
+    oval(head,'#4d3022',k*.374,1.456,1.467,.092,.081,.115,0,0,16,10,true)
+    oval(lid,'#271815',k*.412,1.46,1.536,.077,.071,.078,0,0,16,10,false,true)
+    oval(lid,'#111013',k*.431,1.462,1.553,.067,.061,.065,0,0,20,12,false,true)
+    oval(lid,'#f7fcff',k*.465,1.488,1.602,.013,.01,.011,0,0,8,6,false,true)
+    oval(lid,'#bccbd0',k*.483,1.477,1.589,.005,.004,.006,0,0,8,6)
+    oval(lid,'#805f42',k*.468,1.424,1.592,.009,.005,.008,0,0,8,6)
+    oval(head,'#ac8463',k*.19,1.133,1.862,.24,.159,.199,-k*.2,0,18,12,true)
+    oval(head,'#100c0b',k*.111,1.319,2.079,.049,.023,.018,k*.35)
+    // Paired enamel blades with a pale bevel on the working edge.
+    rings(10,5,(i,a)=>{
+      const z=2.048+.037*sin(i*.53),x=.041+.001*i
+      const y=1.075-.036*i+.004*sin(a)*i
+      const col=new T.Color(i===4?0xf6c870:0xce7d27).multiplyScalar(.8+.21*cos(a))
+      return [vec(k*x+.04*sin(a),y,z-.034*cos(a)),col,head]
+    })
     for(let i=0;i<12;i++){
-      const y=1.056+random()*.173,z=1.977+random()*.049
-      const base=[k*(.21+random()*.062),y,z],dy=(y-1.12)*2
+      const y=1.056+random()*.173
+      const x=.21+random()*.114
+      const pad=1.862+.199*sqrt(max(.01,1-((x-.19)/.24)**2-((y-1.133)/.159)**2))
+      const base=[k*x,y,pad],dy=(y-1.12)*2
+      oval(head,'#63402d',k*x,y,pad,.009,.008,.006,0,0,6,4)
       const ext=.41+random()*.212,bend=.107+random()*.055
-      const path=t=>[base[0]+k*t*ext,y+t*(dy+.091)-t*t*.176,z+bend*t-t*t*.211]
+      const path=t=>[base[0]+k*t*ext,y+t*(dy+.091)-t*t*.176,pad+bend*t-t*t*.211]
       const color=i%3?'#cda477':'#482f24'
       let start=base
       for(let j=1;j<=4;j++){
@@ -156,11 +218,14 @@ function rodent(random){
     const arm=[[.501,.95,.61,.159,.18],[.494,.74,.611,.231,.24],
       [.485,.54,.682,.207,.23],[.464,.418,.757,.182,.165],
       [.439,.351,.896,.164,.139],[.411,.344,1.019,.121,.109]]
-    rings(14,arm.length,(i,a)=>{
-      const [x,y,z,r,h]=arm[i],pitch=PI/2-1.54*i/(arm.length-1)
+    const centre=new T.CatmullRomCurve3(arm.map(([x,y,z])=>vec(x,y,z)))
+    const radius=new T.CatmullRomCurve3(arm.map(([,,,r,h])=>vec(r,h,0)))
+    rings(16,13,(row,a)=>{
+      const t=row/12,i=t*(arm.length-1)
+      const {x,y,z}=centre.getPoint(t),{x:r,y:h}=radius.getPoint(t),pitch=PI/2-1.54*t
       const p=vec(x*k+r*sin(a),y-h*cos(a)*cos(pitch),z-h*cos(a)*sin(pitch))
       const col=hair.clone().lerp(shadow,.29+.14*i).multiplyScalar(.93+.19*cos(a))
-      return [p,col,fore,.1+a*.071,.28+.042*i]
+      return [p,col,fore,.1+a*.071,.28+.042*i,ease(i*.38)]
     })
     oval(fore,'#483029',.411*k,.343,1.028,.145,.129,.208)
     for(let d=-2;d<=2;d++){
@@ -170,8 +235,21 @@ function rodent(random){
       const h=k*(.62+.097*d),q=-.012-.04*d*d
       taper(hind,'#3c2d25',[h,.163,-.38],[h,.092,q],.046,.042)
       taper(hind,'#9d886e',[h,.092,q],[h,.055,q+.09],.026)
+      if(d<2){
+        // A shallow fold trails each pair of toes, ending short of the claws.
+        const web=new T.Color('#594033')
+        for(let i=0;i<=2;i++)for(let l=0;l<=2;l++){
+          const t=i*.5,u=l*.5,x=k*(.62+.097*(d+u))
+          const last=mix(q,-.012-.04*(d+1)**2,u)-.058-.048*sin(PI*u)
+          const p=vec(x,.163-.071*t+.028*sin(PI*u)*sin(PI*t),mix(-.38,last,t))
+          const b=point(p,web,hind)
+          if(i&&l)triangles.push(b-4,b-1,b,b-4,b,b-3)
+        }
+      }
     }
   }
+  // Store three index ranges sharing the same attributes. Each animal
+  // owns only its draw range, so five skeletons can use one GPU upload.
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
   g.setAttribute('color',new T.Float32BufferAttribute(tints,3))
@@ -179,11 +257,40 @@ function rodent(random){
   g.setAttribute('skinIndex',new T.Uint16BufferAttribute(joints,4))
   g.setAttribute('skinWeight',new T.Float32BufferAttribute(weights,4))
   g.setIndex(triangles);g.computeVertexNormals()
+  for(let i=0;i<fibres.length;i++){
+    const j=i-i%3
+    g.attributes.normal.setXYZ(fibres[i],normals[j],normals[j+1],normals[j+2])
+  }
+  // Interleave all the fur patches before thinning. A reduced coat keeps
+  // the fine silhouette around the ears, chin and haunch in equal measure.
+  const near=triangles.length+fibres.length,far=distant.length
+  let middle=0
+  for(let start=0;start<15;start+=3){
+    for(let i=start;i<fibres.length;i+=15)triangles.push(fibres[i],fibres[i+1],fibres[i+2])
+    if(!start)middle=triangles.length
+  }
+  g.setIndex(triangles.concat(distant))
   const map=coat(random)
   return (name,scale,tint)=>{
     const material=new T.MeshStandardMaterial({vertexColors:true,map,color:tint,bumpMap:map,bumpScale:.015,
       roughness:.77,side:T.DoubleSide})
-    const body=new T.SkinnedMesh(g,material)
+    // The nose and eyes use a white strip of the atlas with lower roughness.
+    material.onBeforeCompile=s=>{
+      s.fragmentShader=s.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        if(vMapUv.y < .012) roughnessFactor = .21;
+      `)
+    }
+    const geometry=new T.BufferGeometry()
+    for(const [key,value] of Object.entries(g.attributes))geometry.setAttribute(key,value)
+    geometry.setIndex(g.index);geometry.setDrawRange(0,near)
+    const body=new T.SkinnedMesh(geometry,material)
+    const origin=vec()
+    function detail(camera){
+      const d=camera?body.getWorldPosition(origin).distanceToSquared(camera.position)/(scale*scale):0
+      if(d>32*32)geometry.setDrawRange(near,far)
+      else geometry.setDrawRange(0,d<13*13?near:middle)
+    }
     body.name=name;body.userData.passable=true
     const chain=[]
     for(const {x,y,z,name,parent} of bones){
@@ -200,7 +307,7 @@ function rodent(random){
     body.bind(skeleton);body.scale.setScalar(scale)
     body.boundingSphere=new T.Sphere(vec(0,1,-.4),3.6)
     material.addEventListener('dispose',()=>skeleton.dispose())
-    return {body,scale,head:chain[head],tail:chain[tail],jaw:chain[jaw],ears:ears.map(i=>chain[i]),
+    return {body,scale,detail,albedo:material.color.clone(),head:chain[head],tail:chain[tail],jaw:chain[jaw],ears:ears.map(i=>chain[i]),
       lids:lids.map(i=>chain[i]),paws:paws.map(({fore,hind,k})=>({fore:chain[fore],hind:chain[hind],k}))}
   }
 }
@@ -246,7 +353,8 @@ function adult(a,nurse){
     a.head.rotation.set(nurse?.02+working*(.21-.17*rub):.04+.16*working+.026*chew,
       (1-working)*(.31*sin(t*2.1)+.15*sin(t*.73)),.047*cos(t*2))
     for(const {fore,k} of a.paws){
-      fore.position.z=.68+(nurse?.151:.281)
+      fore.position.z=.68+(nurse?.191+.184*working:.281)
+      fore.position.x=k*(.454+(nurse?.092*working:0))
       fore.rotation.set(nurse?-.35-working*(.55+.67*rub):-1.03+.13*working+.034*chew,
         -k*(nurse?.067:.16),0)
     }
@@ -377,6 +485,10 @@ export function beaverFamily(c,{plan,floor,yaw,s}){
       const arc=leap*9.81*flight*flight/(8*c.unit)
       const z=max(h-.044*scale,scale*(-1.044+.039*swim-dive*1.33))
       const body=a.body
+      // A darker sheen develops on the guard hairs at the waterline.
+      body.material.color.copy(a.albedo).multiplyScalar(1-.23*wet)
+      body.material.roughness=mix(.77,.41,wet)
+      body.material.bumpScale=mix(.015,.006,wet)
       body.position.set(u,z+arc+.061*scale*abs(step)*(1-wet),v)
       body.rotation.set(pitch*(1-wet)+wet*(-.053+.05*swim)
         +.41*leap*(q/flight*2-1),atan2(u1-u0,v1-v0),.062*step*(1-wet),'YXZ')
@@ -407,8 +519,8 @@ export function beaverFamily(c,{plan,floor,yaw,s}){
   function update(camera,t){
     const distance=camera?.position.distanceToSquared(home.position)??0
     home.visible=distance<(62*s)**2;bank.visible=distance<(146*s)**2
-    if(home.visible)for(const tick of tasks)tick(t)
-    if(bank.visible)for(const tick of chase)tick(t)
+    if(home.visible)for(let i=0;i<tasks.length;i++){tasks[i](t);adults[i].detail(camera)}
+    if(bank.visible)for(let i=0;i<chase.length;i++){chase[i](t);kits[i].detail(camera)}
   }
   update(null,0)
   return {kitsView,portrait,update,animals:[...adults,...kits].map(a=>a.body)}

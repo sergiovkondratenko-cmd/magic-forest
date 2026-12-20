@@ -7,8 +7,20 @@ const {sin,cos,PI,abs,max,min,floor}=Math, tau=2*PI
 const vec=(x,y,z)=>new T.Vector3(x,y,z)
 const smooth=x=>{x=min(1,max(0,x));return x*x*(3-2*x)}
 const wood='#854a28',bark='#53321e',steel='#55505b',bronze='#c48941'
+const hot=new T.Color(1.9,.711,.111),ember=new T.Color(1.58,.221,.021)
 const apples=['#be4833','#ae3421','#bb7132','#d69730','#96a43e']
 const ore=['#4a444a','#bc8b38','#51777a','#7a6373','#55cbc5','#594947']
+// Arc length of the figure-eight patrol. The pace follows the ground
+// covered through each turn, including the narrow ends of the loop.
+const pace=[0],samples=128
+for(let j=0;j<samples;j++){
+  const u=tau*(j+.5)/samples
+  pace.push(pace[j]+Math.hypot(4.43*cos(u),3.72*cos(2*u))*tau/samples)
+}
+function patrol(u){
+  const q=u/tau,j=q%1*samples,i=floor(j)
+  return (floor(q)*pace[samples]+pace[i]+(j-i)*(pace[i+1]-pace[i]))/(2.36*.93)
+}
 const assignments={
   gate:['watch','seat'],store:['stock','cook'],tool:['smith','smith'],
   nook:['seat','watch'],town:['seat','watch'],crossing:['cart','seat'],
@@ -152,13 +164,17 @@ export function mineLife(group,art,block){
       const u=t*.722
       const x=4.43*sin(u),z=(town?15:10.23)+1.86*sin(2*u)
       move(x,z,Math.atan2(4.43*cos(u),3.72*cos(u*2)))
-      pose.gait=t*1.203+.019*sin(u*4)
+      pose.gait=patrol(u)
       pose.walk=.93
       pose.look=.36*sin(1.57*t)
-      const lamp=basis(pose.frame,.945,2.05,.62+.36*sin(tau*pose.gait))
+      const lamp=basis(pose.frame,.945,2.05,.62+.36*sin(tau*pose.gait),.165*sin(t),.196*sin(tau*pose.gait-.73))
       pose.grips=[null,vec(.945,2.05,.62+.36*sin(tau*pose.gait))]
       b.ring(lamp,bronze,0,-.212,0,.19)
-      b.bar(lamp,'#ffce73',0,-.4,0,0,-1,0,.215)
+      b.bar(lamp,hot,0,-.4,0,0,-1,0,.215)
+      if(detail){
+        b.ring(lamp,bronze,0,-.758,0,.231,PI/2)
+        for(const side of [-1,1])b.bar(lamp,steel,0,-.461,side*.246,0,-.986,side*.246,.018)
+      }
       for(const y of [-.42,-.98])b.bar(lamp,steel,0,y-.066,0,0,y+.066,0,.286)
       for(const side of [-1,1])b.bar(lamp,bronze,side*.246,-.461,0,side*.246,-.986,0,.03)
     }else if(job==='seat'){
@@ -174,9 +190,9 @@ export function mineLife(group,art,block){
       const sip=smooth((q-6)/1.241)-smooth((q-8.053)/1.043)
       pose.look=.51*sin(.89*t)*(1-sip)
       pose.nod=-.114*sip
-      const hand=vec(.826-.451*sip,2.157+.11*sin(.86*t)+1.388*sip,.44+.093*sip)
+      const hand=vec(.826-.451*sip,2.157+.11*sin(.86*t)+1.184*sip,.44+.038*sip)
       pose.grips=[vec(-.77,1.99+.34*(1-k),.302),hand]
-      const mug=basis(pose.frame,hand.x-.277,hand.y,hand.z,0,-.385*sip)
+      const mug=basis(pose.frame,hand.x-.277,hand.y,hand.z,0,-.412*sip)
       b.bar(mug,wood,0,-.274,0,0,.262,0,.241)
       b.ring(mug,bronze,.247,0,0,.132)
       for(const h of [-.211,.244])b.ring(mug,bronze,0,h,0,.247,PI/2)
@@ -204,6 +220,7 @@ export function mineLife(group,art,block){
         b.box(cart,steel,1.075*s,2.634,0,.124,.156,2.93)
         for(const d of [-1,1]){
           b.box(cart,steel,1.011*s,2,1.054*d,.115,1.349,.155,0,0,-s*.227)
+          if(detail)for(let j=-1;j<=1;j++)b.ball(cart,bronze,s*(1.071+.091*j),2+.409*j,1.054*d,.042,.062,.062)
           const wheel=basis(cart,s*.825,.701,d*.945,PI/2,0,x/.5)
           b.ring(wheel,steel,0,0,0,.475)
           b.ball(wheel,bronze,0,0,0,.195,.195,.166)
@@ -234,6 +251,10 @@ export function mineLife(group,art,block){
       const tool=basis(m,grip.x,grip.y,grip.z,0,-swing)
       pose.grips=[grip.clone().addScaledVector(axis,.437),grip]
       b.bar(tool,wood,0,0,-.493,0,0,length+.129,.079)
+      if(detail){
+        for(let j=0;j<9;j++)b.ring(tool,j%3?bark:bronze,0,0,-.317+j*.088,.081)
+        b.bar(tool,bronze,0,0,length-.34,0,0,length-.137,.092)
+      }
       if(pick){
         for(const s of [-1,1]){
           b.bar(tool,steel,0,0,length,0,s*.62,length+.076,.148)
@@ -243,11 +264,13 @@ export function mineLife(group,art,block){
         b.box(tool,steel,0,.106,length,.468,.715,.476)
         b.box(tool,bronze,0,.106,length,.476,.186,.491)
       }
-      if(step>.65&&step<.86){
-        const dt=(step-.65)*2
-        for(let j=0;j<10;j++){
-          const glow=vec(.252+dt*3.7*sin(j*1.33),3.278+dt*(j*.58-12*dt),length+.983-dt*4*cos(j*4.2))
-          b.ball(m,'#ffb13f',glow.x,glow.y,glow.z,.031,.083,.024,.24,j)
+      if(step>.656&&step<.917){
+        const dt=(step-.656)*(pick?2.42:1.73)
+        for(let j=0;j<(detail?22:9);j++){
+          const at=q=>[.252+q*3.47*sin(j*1.33),3.278+q*(1+j*.239-15.41*q),length+1.153-q*(1.5+2.43*cos(j*4.2))]
+          if(at(dt)[1]<.09)continue
+          if(pick&&j%2)b.stone(m,ore[j%4],...at(dt),.054,.036,.08,j+dt*9,dt*4)
+          else b.bar(m,dt>.267?ember:hot,...at(dt),...at(dt+.024),.019)
         }
       }
     }else if(job==='cook'){
@@ -264,7 +287,7 @@ export function mineLife(group,art,block){
       for(let j=0;j<12;j++){
         const a=j*2.38+t*.91,r=.32+.497*(j%5)/5
         b.ball(m,apples[j%5],r*sin(a),2.109+.038*sin(t*3+j),2.285+r*cos(a),.127,.091,.13)
-        b.lock(m,j%2?'#e14f13':'#f19a29',.81*sin(a-t*.81),.715,2.285+.81*cos(a-t*.81),.157,.391+.193*sin(t*7.3+j),.15,PI)
+        b.ball(m,j%2?ember:hot,.81*sin(a-t*.81),.715,2.285+.81*cos(a-t*.81),.157,.391+.193*sin(t*7.3+j),.15,PI)
       }
     }else if(job==='stock'){
       b.shadow(base,0,15.49,2.526,1.817)
@@ -326,8 +349,8 @@ export function mineLife(group,art,block){
     for(const actor of roster){
       const dist=camera.position.distanceToSquared(actor.anchor)
       if(dist>102**2)continue
-      const detail=dist<54**2
-      b.detail(detail)
+      const detail=dist<39**2
+      b.detail(detail,dist<26**2)
       animate(actor,t,detail)
     }
     b.commit()

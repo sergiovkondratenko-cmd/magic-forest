@@ -33,16 +33,18 @@ function grain(){
  map.needsUpdate=true
  return map
 }
-export function woodFinish(){
- const m=new T.MeshStandardMaterial({roughness:.61})
+export function woodFinish(unit=1){
+ const m=new T.MeshStandardMaterial({roughness:.69})
+ m.customProgramCacheKey=()=>"sawn-boards"
  m.onBeforeCompile=s=>{
+  s.uniforms.boardUnit={value:unit}
   s.uniforms.sawn={value:grain()}
   const vary='varying vec3 fibre;\n'
-  s.vertexShader=vary+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+  s.vertexShader=vary+"uniform float boardUnit;\n"+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
    // Follow the longest local axis of a board or log, including turned pieces.
    mat3 axes=mat3(instanceMatrix);
    vec3 len=vec3(length(axes[0]),length(axes[1]),length(axes[2]));
-   vec3 q=position*len;
+   vec3 q=position*len*boardUnit;
    float shift=dot(instanceMatrix[3].xyz,vec3(.36,.58,.72));
    fibre=len.x>max(len.y,len.z)?vec3(q.x,q.z+q.y,0.):len.y>len.z?vec3(q.y,q.z+q.x,0.):vec3(q.z,q.y+q.x,0.);
    fibre.xy+=vec2(shift*.41,shift*.74);
@@ -63,4 +65,25 @@ export function woodFinish(){
   `)
  }
  return m
+}
+
+// Pleated linen gathered around a tie-back. Each side uses the same
+// normalised pattern, mirrored in the cloth rather than the instance.
+export function curtainPanel(side){
+ const g=new T.PlaneGeometry(1,1,24,20)
+ const p=g.attributes.position,colors=[]
+ for(let i=0;i<p.count;i++){
+  const u=p.getX(i)+.5,t=.5-p.getY(i)
+  const tie=Math.exp(-((t-.616)**2)*48)
+  const phase=2*Math.PI*(u*4.5+.09*Math.sin(5*t+u*3))
+  const hem=t**7*(.011*Math.cos(phase)+.023*Math.sin(Math.PI*u))
+  const gather=(1-tie)*(.81+.29*Math.cos(t*6))+.38*tie
+  const x=side*((u-.5)*gather-.35*(1-t)**2-.16*t**5)
+  p.setXYZ(i,x,.5-t+hem,(.54-.27*tie)*Math.cos(phase)+.16*Math.sin(t*8))
+  const light=.85+.14*Math.cos(phase)-.16*tie
+  colors.push(light,light*.99,light*.96)
+ }
+ g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ g.computeVertexNormals()
+ return g
 }

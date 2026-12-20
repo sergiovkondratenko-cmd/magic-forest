@@ -92,11 +92,11 @@ function slate(c){
     shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
       #ifdef USE_FOG
        float distanceMist=smoothstep(fogNear,fogFar,vFogDepth);
-       float ridgeLight=smoothstep(0.,.48,normalize(outcrop-cameraPosition).y);
+       float ridgeLight=smoothstep(.0,.38,normalize(outcrop-cameraPosition).y);
        // The high ridge scatters the local sky tint, including at night.
-       vec3 haze=fogColor*mix(vec3(1.),vec3(.62,.86,1.04),ridgeLight);
+       vec3 haze=fogColor*mix(vec3(1.),vec3(.29,.64,1.04),ridgeLight);
        float ridge=smoothstep(18.,155.,outcrop.y)*smoothstep(0.,12.,cameraPosition.y+12.);
-       gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,distanceMist*(1.-.32*ridge));
+       gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,distanceMist*(1.-.48*ridge));
       #endif`);
     shader.fragmentShader=vary+`uniform sampler2D slate;
       uniform sampler2D faultTile;

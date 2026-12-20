@@ -85,25 +85,39 @@ export function springWater(group,at,random,clock){
           float waves=noise(p*vec2(3.,6.)+vec2(t*.9,t*1.42));
           float glints=noise(p*vec2(6.,12.)-vec2(t*.62,t*1.79));
           float shiver=.48*waves+.31*glints+.21*swell;
+          // The same phase drives expanding ripples and their highlights.
+          // Positions are in the moving spring's local frame.
+          vec2 gradient=vec2(dFdx(shiver),dFdy(shiver));
           float fresnel=pow(1.-abs(normalize(eye).y),3.);
+          float ripple=.5+.5*cos(11.*h-9.1*t+2.14*waves+1.69*shiver);
+          float crest=pow(ripple,9.)/(1.+.23*h*h);
+          float sheen=clamp(dot(gradient,vec2(3.,-3.4)),0.,1.);
           vec3 deep=mix(vec3(.019,.088,.104),vec3(.068,.31,.309),noise(p*.81));
           vec3 sky=mix(vec3(.079,.182,.25),vec3(.74,.537,.303),smoothstep(.37,.72,shiver));
           col=mix(deep,sky,.23+.68*fresnel);
           float foam=(1.-smoothstep(.5,2.17,h+shiver))*(.35+.65*waves);
           float spark=smoothstep(.741,.91,shiver);
+          float border=smoothstep(4.86,6.88,r+.59*waves);
           col=mix(col,vec3(.71,.913,.923),foam)+spark*.84;
-          alpha=.87+foam*.12;
+          col+=vec3(.48,.831,.9)*(crest*.56+sheen*.23);
+          col*=1.-.416*border;
+          alpha=.79+foam*.119+fresnel*.082;
         }else if(local.z<2.9){
           float d=local.z;
-          float f=noise(vec2(p.x*8.+d,p.y*9.-t*10.+d));
-          float streak=noise(vec2(p.x*29.+f*.62,p.y*7.-t*9.+d*32.));
+          float path=p.y*9.-t*10.;
+          float f=noise(vec2(p.x*8.+d,path+d));
+          float streak=noise(vec2(p.x*29.+f*.62,path*.88+d*32.));
+          float veil=noise(vec2(p.x*66.+f,path*1.24+d));
           float texture=.37*streak+.63*f;
           float white=smoothstep(.48,.97,texture+p.y*.187);
           col=mix(vec3(.066,.195,.222),vec3(.822,.926,.937),white);
-          alpha=(.31+.54*texture)*(1.-smoothstep(.68,.995,abs(p.x)))*(d<1.5?.855:.616);
+          col+=vec3(.24,.32,.37)*smoothstep(.761,.971,veil);
+          alpha=(.16+.49*texture+.281*veil)*(1.-smoothstep(.68,.995,abs(p.x)))*(d<1.5?.855:.616);
         }else{
-          col=vec3(.69,.883,.975);
-          alpha=.73*(1.-smoothstep(.15,1.,length(p)));
+          float d=length(p);
+          float gleam=1.-smoothstep(.0,.51,length(p-vec2(-.28,.28)));
+          col=mix(vec3(.46,.682,.747),vec3(.83,.926,1.),.47*d+gleam);
+          alpha=(.38+.43*gleam+.27*d)*(1.-smoothstep(.52,1.,d));
         }
         if(alpha<.01)discard;
         gl_FragColor=vec4(col,alpha);

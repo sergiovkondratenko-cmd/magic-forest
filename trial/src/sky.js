@@ -19,7 +19,9 @@ export function sky(scene){
  sun.shadow.normalBias=.36
  sun.shadow.bias=-.00028
  const fill=new T.HemisphereLight(0xfffdf8,0xcab9b8,1.41)
- scene.add(sun,fill)
+ const glint=new T.Color(0xfff2cd)
+ const rim=new T.DirectionalLight(0xffedc6,.56)
+ scene.add(sun,fill,rim)
  const ray=new T.Vector3(),light={value:1},dusk={value:0}
  scene.userData.outdoor={light,dusk,ray:{value:ray}}
  const mat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:scene.userData.outdoor,
@@ -50,8 +52,8 @@ export function sky(scene){
  #include <colorspace_fragment>
  }`})
  const sky=new T.Mesh(new T.SphereGeometry(6400,42,22),mat);sky.renderOrder=-9;scene.add(sky)
- const deep=new T.Color(0x0e384c),warm=new T.Color(0xffb375),base=new T.Color(0xf2ebdb)
- const moon=new T.Color(0x9ecaff),haze=new T.Color(0xfc9e67)
+ const deep=new T.Color(0x0e384c),warm=new T.Color(0xffb375),base=new T.Color(0xe3e7df)
+ const daySky=new T.Color(0xe3efff),moon=new T.Color(0x9ecaff),haze=new T.Color(0xfc9e67)
  let lastRay=null
  return (cam,underground=false,cabin=false,solar=sunlight(new Date()))=>{
   const {alt,az}=solar,f=light.value=smooth(-7,10,alt),gold=dusk.value=smooth(-8,0,alt)*(1-smooth(0,18,alt))
@@ -63,9 +65,12 @@ export function sky(scene){
    lastRay=ray.clone()
    sun.position.copy(sun.target.position).addScaledVector(ray,1840)
   }
-  sun.intensity=cabin?.23:underground?2.38:.49+1.94*f-.22*gold
-  fill.intensity=cabin?.94:underground?1.41:.63+.74*f
-  sun.color.set(0xffefce)
+  rim.position.copy(ray).multiplyScalar(-1);rim.position.y=.56
+  rim.intensity=underground?0:.14+.46*f
+  rim.color.set(0x90b7e8).lerp(glint,f)
+  sun.intensity=cabin?.23:underground?2.38:.55+2.58*f-.18*gold
+  fill.intensity=cabin?.94:underground?1.41:.58+.63*f
+  sun.color.set(0xffe7bb)
   fill.color.set(0xfffdf8)
   fill.groundColor.set(0xcab9b8)
   sky.visible=!underground
@@ -76,8 +81,8 @@ export function sky(scene){
    return dirty
   }
   sun.color.lerp(warm,gold*.9).lerp(moon,1-f)
-  fill.color.set(0x89adef).lerp(base,f)
-  fill.groundColor.set(0x536287).lerp(warm,f*.19).lerp(base,f*.51)
+  fill.color.set(0x89adef).lerp(daySky,f)
+  fill.groundColor.set(0x536287).lerp(warm,f*.29).lerp(base,f*.4)
   scene.background.set(0x3a4d68).lerp(base,f).lerp(haze,gold*.66)
   sky.position.copy(cam.position)
   scene.fog.color.copy(scene.background)
