@@ -30,8 +30,8 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.7'
- try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
+ const settings=defaults(),store='forest.atlas02.settings.8'
+ try{const value=JSON.parse(localStorage.getItem(store)??localStorage.getItem('forest.atlas02.settings.7'));if(value)Object.assign(settings,value)}catch{}
  const clock=clockUI()
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  const onMeadow=meadowLife(scene,world)

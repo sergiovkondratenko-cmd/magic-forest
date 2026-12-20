@@ -82,7 +82,7 @@ function finishQuills(parent,b) {
       float w = min(0.15,0.015+0.43*fwidth(quill.x));
       float dark = smoothstep(quill.y-w, quill.y+w, quill.x)
                  - smoothstep(quill.z-w, quill.z+w, quill.x);
-      diffuseColor.rgb *= mix(vec3(1.0),vec3(0.105,0.079,0.069),dark);
+      diffuseColor.rgb *= mix(vec3(0.78,0.70,0.62),vec3(0.145,0.102,0.083),dark);
       diffuseColor.rgb *= mix(0.14,1.0,smoothstep(0.0,0.56,quill.x));`)
   }
   thin(mesh,36,[[1.24,2],[2.6,4]])
@@ -138,6 +138,13 @@ function stroke(b,pts,widths,tints,N=6,steps=3) {
   }
 }
 
+/**
+ * The actor faces local +Z. Keep the food on the ground with scene.attach(apple)
+ * after placing the actor. Contact markers are ordinary Object3D children.
+ * update(seconds, camera, pose) expects stand, attention, reach, stride and eat
+ * in [0,1], gait in radians per 10 cm cycle, and an optional hand target in
+ * actor-local metres. floor(x,z) returns the local height of the ground in metres.
+ */
 export function hedgehog(parent) {
   let seed=407136
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
@@ -146,11 +153,13 @@ export function hedgehog(parent) {
   const root=group(parent)
   root.name='Ёж • под орешником'
   root.scale.setScalar(.001)
-  const [breath,body]=hinge(root,0,29,-30)
+  const [mantle,torso]=hinge(root,0,66,-31)
+  const [breath,body]=hinge(torso,0,29,-30)
   const [neck,head]=hinge(root,0,64,58)
   const [jaw,chin]=hinge(head,0,42,96)
   const shell=batch(),coat=batch(),quills=batch(),face=batch(),mask=batch()
-  const feet=batch(),whiskers=batch(),lower=batch(),chinFur=batch(),socks=batch()
+  neck.scale.set(1.19,1.105,1)
+  const whiskers=batch(),lower=batch(),chinFur=batch()
   quills.band=[]
   const ears=[],eyes=[]
 
@@ -194,16 +203,16 @@ export function hedgehog(parent) {
     const norm=n.clone().addScaledVector(d,.26).normalize()
     const k=vertex(b,base.clone().sub(w),norm,c)
     vertex(b,base.add(w),norm,c)
-    vertex(b,tip,n,c.clone().multiplyScalar(span(1.07,1.85)))
+    vertex(b,tip,n,c.clone().multiplyScalar(span(1.03,1.51)))
     b.tri.push(k,k+1,k+2)
   }
-  function spine(p,n) {
+  function spine(p,n,buffer=quills,lengthScale=1) {
     const along=V(.22*sin(.09*p.z)+.11*jitter(),-.26,-1)
     along.addScaledVector(n,-along.dot(n)).normalize()
     const bend=along.clone().multiplyScalar(span(.06,.23))
     const d=n.clone().multiplyScalar(span(.62,1.35)).add(along)
     d.add(V(.53*jitter(),.32*jitter(),.44*jitter())).normalize()
-    const len=span(17,25)*(1-.26*smooth(42,83,p.z))
+    const len=lengthScale*span(17,25)*(1-.26*smooth(42,83,p.z))
     const r=span(.43,.68)
     const u=V().crossVectors(d,abs(d.y)>.88?V(1):V(0,1)).normalize()
     const v=V().crossVectors(d,u)
@@ -219,19 +228,19 @@ export function hedgehog(parent) {
         const angle=rot+i*PI/2
         const normal=u.clone().multiplyScalar(cos(angle)).addScaledVector(v,sin(angle))
         const pos=center.clone().addScaledVector(normal,radius*r)
-        const id=vertex(quills,pos,normal.lerp(n,.45).normalize(),pale)
-        quills.band.push(f,start,end)
+        const id=vertex(buffer,pos,normal.lerp(n,.45).normalize(),pale)
+        buffer.band.push(f,start,end)
         const next=id+(i===3?-3:1)
-        if(f>0) quad(quills,id-4,next-4,next,id)
+        if(f>0) quad(buffer,id-4,next-4,next,id)
       }
     }
-    const k=vertex(quills,at(1.04),n,pale)
-    quills.band.push(1.04,start,end)
-    for(let i=0;i<4;i++) quills.tri.push(k-4+i,k-4+(i+1)%4,k)
+    const k=vertex(buffer,at(1.04),n,pale)
+    buffer.band.push(1.04,start,end)
+    for(let i=0;i<4;i++) buffer.tri.push(k-4+i,k-4+(i+1)%4,k)
   }
   const spiny=(p,n)=>p.y>39+bell((p.z-59)/37)*23+3*sin(.19*p.z)
-    && p.z<68-24*bell((p.y-88)/18)+8*n.y-5*bell(p.x/8)
-  loft(shell,[[-143,58,.2,.2],[-139,60,23,26],[-123,65,45,46],[-96,68,60,54],
+    && p.z<70-4*bell((p.y-88)/18)+8*n.y-5*bell(p.x/8)
+  loft(shell,[[-143,58,.2,.2],[-139,60,26,28],[-123,65,49,49],[-96,68,63,56],
     [-62,69,67,58],[-23,69,68,58],[10,67,64,56],[38,65,58,51],[60,62,47,44],
     [76,58,33,34],[84,54,17,21],[87,54,.3,.3]],60,4,
     (p,n)=>C(spiny(p,n)?0x35291f:0x817060).multiplyScalar(span(.64,1)),{
@@ -249,6 +258,20 @@ export function hedgehog(parent) {
         }
       }
     })
+  // The little cap follows the head as the neck turns away from the mantle.
+  const cap=batch()
+  cap.band=[]
+  loft(face,[[-7,66,.3,.3],[7,68,25,22],[31,72,37,32],[48,75,42,30],
+    [65,75,39,27],[73,76,32,24],[80,78,25,18],[87,78,.1,.1]],46,3,()=>C(0x513d2f),{
+    density:(p,n)=>p.z<57 && p.y>71 ? .11 : 1.3,
+    emit:(p,n,c)=>{
+      if(p.z<59-8*smooth(21,39,abs(p.x)) && p.y>60+15*smooth(24,39,abs(p.x))) {
+        spine(p,n,cap,.57)
+      } else {
+        hair(mask,p,n,c.lerp(C(0xc4a57c),.62*rand()),V(p.x*.019,(p.y-68)*.023,-1),span(4,8),.24,.46)
+      }
+    }})
+  finishQuills(head,cap)
   finish(body,shell,'Undercoat')
   finishQuills(body,quills)
   fluff(body,coat)
@@ -319,7 +342,8 @@ export function hedgehog(parent) {
   finish(snout,pits,'Nostrils')
   for(const s of [-1,1]) {
     const socket=group(head,s*29,67,103)
-    socket.rotation.y=s*.93
+    socket.rotation.y=s*.88
+    socket.scale.set(1.22,1.22,1.13)
     const blink=group(socket)
     const lids=batch(),iris=batch(),shine=batch()
     eyes.push(blink)
@@ -340,6 +364,7 @@ export function hedgehog(parent) {
 
     // Ear concha with folded outer helix and short hairs around the edge.
     const ear=group(head,s*40,83,73)
+    ear.scale.setScalar(.86)
     ear.rotation.y=s*.49
     ear.rotation.z=-s*.22
     ears.push(ear)
@@ -371,37 +396,132 @@ export function hedgehog(parent) {
     fluff(ear,fuzz)
   }
 
-  // Limbs tuck under the mantle. Five splayed toes and curved nails per paw.
-  for(const s of [-1,1]) for(const front of [false,true]) {
-    const x=s*(front?33:39),z=front?(s>0?68:79):-87
-    ball(feet,x,23,z-9,11,25,15,0x4d4239,0,.15,0,20)
-    for(let i=0;i<1900;i++) {
-      const a=rand()*tau, h=span(-.58,.78),r=sqrt(1-h*h)
-      const p=V(x+11*r*cos(a),23+25*h,z-9+15*r*sin(a))
-      const n=V(cos(a),h*.4,sin(a)).normalize()
-      hair(socks,p,n,C(0x4d3a2e).lerp(C(0x998165),rand()*.75),V(-.18*s,-1,.32),span(2,6),.19,.48)
+  // Each leg has shoulder/hip, elbow/knee, wrist/ankle and five long-clawed
+  // digits. The pads are the contact points for the ground and the latch.
+  const upAxis=V(0,1)
+  function limb(radius,colour) {
+    const pivot=group(root), skin=batch(), fur=batch()
+    ball(skin,0,0,0,radius,24,radius*.96,colour,0,0,0,16)
+    for(let i=0;i<1620;i++) {
+      const a=rand()*tau,h=span(-.99,.99),r=sqrt(1-h*h)
+      const p=V(radius*r*cos(a),24*h,radius*.96*r*sin(a))
+      const n=V(r*cos(a),h*radius/24,r*sin(a)).normalize()
+      const dark=C(colour).multiplyScalar(span(.42,1.09))
+      const length=span(4,8)*(1-.92*smooth(.45,.96,h))
+      hair(fur,p,n,dark.lerp(C(0xc19c77),rand()*.65),V(.16*jitter(),1,.28),length,.27,.52)
     }
+    finish(pivot,skin,'Limb')
+    fluff(pivot,fur)
+    const direction=V()
+    return (a,b)=>{
+      direction.subVectors(b,a)
+      pivot.position.lerpVectors(a,b,.5)
+      pivot.scale.y=(direction.length()*.5+radius*.47)/24
+      pivot.quaternion.setFromUnitVectors(upAxis,direction.normalize())
+    }
+  }
+  function leg(s,front) {
+    const upper=limb(front?15:19,0x645240),lowerLeg=limb(front?11.5:13,0x503a2f)
+    const palm=group(root),feet=batch(),socks=batch()
+    palm.name=front?'Forepaw':'Hind paw'
     for(let i=0;i<710;i++) {
       const a=rand()*tau, h=rand(),r=sqrt(1-h*h)
       const p=V(10.5*r*cos(a),6.8*h,17*r*sin(a))
-      p.applyAxisAngle(V(0,1),-s*.18).add(V(x,7.2,z+3))
+      p.applyAxisAngle(upAxis,-s*.18)
+      p.z+=3
       hair(socks,p,V(cos(a),h,sin(a)).normalize(),C(0x493b31).multiplyScalar(span(.85,2.2)),
         V(-.14*s,-.5,1),span(1.8,4.2),.23,.63)
     }
-    ball(feet,x,7.2,z+3,10.5,6.8,17,0x604A3f,0,0,-s*.18)
+    ball(feet,0,0,3,10.5,6.8,17,0x604a3f,0,0,-s*.18)
     for(let i=-2;i<=2;i++) {
-      const x0=x-s*3+i*4.42,z0=z+18-i*i*1.53
-      stroke(feet,[[x+i*3.4,8,z+7],[x0,5,z0],[x0+i*.42,3.6,z0+5]],
+      const x0=-s*3+i*4.42,z0=18-i*i*1.53
+      stroke(feet,[[i*3.4,.8,7],[x0,-2.2,z0],[x0+i*.42,-3.6,z0+5]],
         [3.2,2.52,1.62],[0x594135,0x6e5045,0x755043],8)
-      stroke(feet,[[x0,4,z0+3],[x0+i*.52,3.5,z0+7],[x0+i*.73,1,z0+10]],
+      stroke(feet,[[x0,-3.2,z0+3],[x0+i*.52,-3.7,z0+7],[x0+i*.73,-6.2,z0+10]],
         [1.49,1.12,.09],[0x3f3029,0x614e43,0xb59878],7)
     }
+    finish(palm,feet,'Paws and claws')
+    fluff(palm,socks)
+    if(!front) palm.scale.set(1.26,1,1.37)
+    const pad=group(palm,-s*3,-5.7,20)
+    pad.name='Finger contact'
+    const origin=V(),joint=V(),axis=V(),bend=V(),goal=V()
+    const normal=V(),slope=new T.Quaternion()
+    function solve(t,stand,stride,gait,reach,target,floor) {
+      // Duty factor .6 gives a short four-foot overlap. In stance the pad
+      // moves backwards exactly 60 mm per 100 mm of forward travel.
+      let u=(gait/tau+(s>0 ? .5 : 0)+(front ? .41 : 0))%1
+      if(u<0) u++
+      const swing=clamp((u-.6)/.4)
+      const step=(u<.6?30-u*100:mix(-30,30,smooth(0,1,swing)))*stride
+      // Set down the supporting foot before the second hind foot steps
+      // underneath the belly. The two shift intervals do not overlap.
+      const swingWeight=stride*(1-smooth(0,.03,stand))
+      const lift=11*sin(PI*swing)**2*swingWeight
+      const shift=smooth(0,1,(stand-(s>0 ? .03 : .25))/.22)
+      const rearStep=sin(PI*shift)
+      const load=front && target && (target.x<0?-1:1)===s ? reach : 0
+      const height=smooth(.04,.95,stand)
+      palm.rotation.set(swingWeight*.095*sin(tau*swing)+(front ? .84*height : 0),s*.13,0)
+      if(front) {
+        palm.rotation.x=mix(palm.rotation.x,.24,load)
+        palm.rotation.y=mix(palm.rotation.y-s*.38*height,-s*.16,load)
+        palm.rotation.z=height*s*.17*(1-load)
+        palm.position.set(s*mix(39,46,height),7.2+lift+height*(151+2.1*sin(3*t+s))+12*sin(PI*stand),
+          mix(s>0?68:79,67+2.3*cos(3*t),height)+step+9*sin(PI*stand))
+        if(load) {
+          // Exact contact in millimetres, independent of the actor's world transform.
+          goal.copy(pad.position).applyQuaternion(palm.quaternion).multiplyScalar(-1)
+            .addScaledVector(target,1000)
+          palm.position.lerp(goal,load)
+        }
+        origin.set(s*(38+4*height),-25-7*height,64-8*height+load*9)
+      } else {
+        palm.position.set(s*(43+2*shift),7.2+lift+11*rearStep,-87+42*shift+step)
+        origin.set(s*37,-18,-72)
+      }
+      // Pick up the surface normal underneath the pad as it crosses the
+      // rounded sill. Rotate about the sole rather than the ankle. Once the
+      // hands are free the ground can no longer influence the latch contact.
+      const support=front ? 1-smooth(0,.4,stand) : 1
+      let ground=0
+      if(floor && support && !load) {
+        const x=palm.position.x*.001,z=palm.position.z*.001
+        ground=floor(x,z)*1000*support
+        const dx=(floor(x+.012,z)-floor(x-.012,z))/.024
+        const dz=(floor(x,z+.016)-floor(x,z-.016))/.032
+        normal.set(-dx*support,1,-dz*support).normalize()
+        palm.quaternion.premultiply(slope.setFromUnitVectors(upAxis,normal))
+        palm.position.addScaledVector(normal,7.2)
+        palm.position.y+=ground-7.2
+      }
+      origin.applyMatrix4(mantle.matrix)
+      if(front) origin.z+=height*(11+load*8)
+      const wrist=palm.position
+      axis.subVectors(wrist,origin)
+      const length=axis.length()
+      axis.normalize()
+      // Elbows fold back, knees forward. The plane of the bend moves with
+      // the centre of mass, so the limb never turns inside out on rising.
+      bend.set(s*.62,front?-height*.65:.06,front?-1:1)
+      bend.addScaledVector(axis,-bend.dot(axis)).normalize()
+      const offset=Math.max(6,Math.min(front?20:22,31-length*.19))
+      joint.lerpVectors(origin,wrist,.5).addScaledVector(bend,offset)
+      joint.y=Math.max(ground+(front?18:21),joint.y)
+      upper(origin,joint)
+      lowerLeg(joint,wrist)
+    }
+    return {solve,pad,sole:group(palm,0,-7.2,0)}
   }
-  finish(root,feet,'Paws and claws')
-  fluff(root,socks)
+  const fore=[leg(1,true),leg(-1,true)],hind=[leg(1,false),leg(-1,false)]
+  const legs=[...fore,...hind]
 
-  const apple=group(root,-2,0,138)
-  apple.rotation.y=.35
+  // The apple has its own metre-space anchor. scene.attach(apple) leaves it
+  // on the path as the actor starts walking. Only the inner wedge rocks.
+  const apple=group(parent,-.002,0,.138)
+  apple.name='Apple on the path'
+  const wedge=group(apple)
+  wedge.scale.setScalar(.001)
   const peel=batch(),flesh=batch(),pips=batch()
   // A longitudinal wedge resting on its cut face. Exposed flesh and russet peel
   // meet at the same asymmetric rim. The bite is cut out next to the snout.
@@ -452,38 +572,73 @@ export function hedgehog(parent) {
     const x=span(-36,36),z=span(-18,-9)
     ball(pips,x,1,z,span(.56,2.7),span(.5,1.2),span(.47,1.45),0xe4bd78,0,0,rand()*tau,8)
   }
-  finish(apple,peel,'Crimson peel',{roughness:.32,side:T.DoubleSide})
-  finish(apple,flesh,'Fresh bite',{roughness:.58,side:T.DoubleSide})
-  finish(apple,pips,'Pip and apple crumbs',{roughness:.48})
+  finish(wedge,peel,'Crimson peel',{roughness:.32,side:T.DoubleSide})
+  finish(wedge,flesh,'Fresh bite',{roughness:.58,side:T.DoubleSide})
+  finish(wedge,pips,'Pip and apple crumbs',{roughness:.48})
 
   const morsel=batch()
   for(let i=0;i<7;i++) ball(morsel,3*jitter(),2*jitter(),1.5*jitter(),span(.72,1.7),
     span(.65,1.12),span(.86,1.7),i%2?0xf8dc98:0xebcb86,0,0,rand()*tau,8)
   const crumb=finish(chin,morsel,'Apple morsel',{roughness:.42},false)
 
-  function update(t) {
+  const nose=group(snout,0,0,6.3),crown=group(head,0,115,54)
+  nose.name='Nose tip'
+  crown.name='Crown'
+
+  // Spatial controls use metres relative to parent. Stand is a continuous
+  // posture and gait is a phase in radians, so the caller can reverse a move.
+  function update(t,camera,pose={}) {
+    const stand=clamp(pose.stand??0),reach=clamp(pose.reach??0)
+    const stride=clamp(pose.stride??0)*(1-stand),gait=pose.gait??0
+    const attention=clamp(pose.attention??0),hand=pose.hand
+    const side=hand?.x<0 ? -1 : 1
     const time=t%12.7
     const up=smooth(1.7,2.55,time)*(1-smooth(4.83,6.15,time))+
       .55*smooth(8.24,8.83,time)*(1-smooth(9.31,10.33,time))
     const sniff=sin(t*19+.91*sin(t*4))
     const chew=.5+.5*cos(13*t+1.8*sin(t*3.4))
-    const eat=(1-up)*chew
-    const bite=smooth(1.7,1.94,time)*(1-smooth(2.43,3.31,time))+
-      smooth(8.27,8.42,time)*(1-smooth(8.95,9.49,time))
+    const feeding=clamp(pose.eat??1)*(1-stand)*(1-stride)*(1-attention)*(1-reach)
+    const eat=(1-up)*chew*feeding
+    const bite=feeding*(smooth(1.7,1.94,time)*(1-smooth(2.43,3.31,time))+
+      smooth(8.27,8.42,time)*(1-smooth(8.95,9.49,time)))
+
+    const phase=smooth(0,1,stand)
+    const tilt=phase*1.424
+    const walkLift=stride*1.55*sin(2*gait-.65)
+    const heave=sin(PI*phase)
+    const floor=pose.floor
+    const support=(1-phase)*1000
+    const rear=floor ? support*floor(0,-.087) : 0
+    const front=floor ? support*floor(0,.074) : 0
+    const gradient=Math.atan2(front-rear,161)
+    mantle.rotation.set(-tilt-gradient+.026*stride*sin(2*gait),.045*stride*cos(gait),
+      -.037*stride*sin(gait)+.016*phase*sin(2.6*t))
+    mantle.scale.set(1.092,1+.24*phase,1+.095*phase)
+    // Support height of a rotating ellipsoid, plus a little clearance for the quills.
+    mantle.position.set(2.2*stride*sin(gait)+3*phase*sin(t*2.3),
+      Math.hypot(66*cos(tilt),175*sin(tilt))+7*heave+walkLift+(front+rear)*.5,
+      -31-27*heave+3*phase)
+    mantle.updateMatrix()
     breath.scale.set(1+.007*sin(4*t),1+.011*sin(4*t-.28),1+.002*sin(4*t))
-    neck.rotation.set(.214-.36*up+.027*eat+.012*sin(t*3.3),.031*sin(t*2.3)+up*.265*sin(t*2),
-      .018*sin(t*3.6)+.076*up*cos(t*2))
-    neck.position.z=58+1.35*sniff*(.23+.77*up)
-    neck.position.y=64+.59*sin(t*4)+.62*eat
+    const look=attention*(1-reach)
+    neck.position.set(0,-2,89).applyMatrix4(mantle.matrix)
+    neck.position.z+=34*phase+1.35*sniff*(.23+.77*up)
+    neck.position.y+=.59*sin(t*4)+.62*eat+8*phase+1.42*stride-4*reach+3*look*cos(2*gait)
+    const nod=mix(-.03,.204-.36*up+.025*eat,feeding)-.225*look-.10*phase
+    neck.rotation.set(nod-gradient+.36*reach+.012*sin(t*3.3)+.041*stride*sin(2*gait),
+      .031*sin(t*2.3)+up*.265*sin(t*2)*feeding+.064*stride*cos(gait)+side*.34*reach,
+      .018*sin(t*3.6)+.076*up*cos(t*2)*feeding-.048*look)
+    for(const limb of legs) limb.solve(t,stand,stride,gait,reach,hand,floor)
+
     jaw.rotation.x=.058*eat+bite*(.043+.081*chew)
     jaw.position.x=.77*bite*sin(14*t)
     crumb.visible=bite>.01
     crumb.position.set(4,41.4,134+bite*2.38)
     crumb.scale.set(bite,bite*(.62+.46*chew),bite)
-    apple.rotation.y=.35+.016*eat
-    apple.position.z=138+.62*eat
+    wedge.rotation.y=.35+.016*eat
+    wedge.position.z=.00062*eat
     snout.position.y=47+.54*sniff
-    snout.scale.x=1+.04*cos(19*t)
+    snout.scale.x=1.1+.04*cos(19*t)
     for(let i=0;i<2;i++) {
       const blink=bell((time-2.32)/.067)+bell((time-7.05)/.058)+bell((time-10.92)/.072)
       eyes[i].scale.y=1-.98*blink
@@ -492,5 +647,6 @@ export function hedgehog(parent) {
     }
   }
   update(0)
-  return {update,radius:.205}
+  return {update,radius:.205,apple,nose,crown,paw:fore[0].pad,leftPaw:fore[1].pad,
+    hindPaws:hind.map(l=>l.sole),forePaws:fore.map(l=>l.sole)}
 }

@@ -53,7 +53,7 @@ function icon(id,bg,fur){
 export function visitsUI(jump){
  const grid=document.getElementById('portraits')
  const seen=new Set()
- try{for(const key of JSON.parse(localStorage.getItem('forest.visits.7')||'[]'))seen.add(key)}catch{}
+ try{for(const key of JSON.parse(localStorage.getItem('forest.visits.8')||localStorage.getItem('forest.visits.7')||'[]'))seen.add(key)}catch{}
  for(const [key,label,bg,fur,hint] of visits){
   const b=document.createElement('button')
   b.innerHTML='<svg viewBox="0 0 100 100" aria-hidden="true">'+icon(key,bg,fur)+'</svg>'+label
@@ -61,7 +61,7 @@ export function visitsUI(jump){
   b.onclick=()=>{
    jump(key,hint)
    seen.add(key);b.classList.add('seen')
-   try{localStorage.setItem('forest.visits.7',JSON.stringify([...seen]))}catch{}
+   try{localStorage.setItem('forest.visits.8',JSON.stringify([...seen]))}catch{}
   }
   grid.append(b)
  }

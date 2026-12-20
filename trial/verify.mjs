@@ -510,7 +510,7 @@ function check(name){
   verifySeventhWalk()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 07 / default')
+check('3D 08 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length

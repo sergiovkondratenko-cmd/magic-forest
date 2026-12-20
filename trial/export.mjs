@@ -2,6 +2,10 @@
 import assert from 'node:assert/strict'
 import {writeFileSync,mkdirSync} from 'node:fs'
 import {Scene} from 'three'
+import {storyBirdScale} from './src/birds.js'
+import {site} from './src/real/site.js'
+import {den} from './src/real/den.js'
+import {appleSpot,visitLength} from './src/real/visit.js'
 import {defaults,makeWorld} from './src/world.js'
 import {layers,sites,X0,Y0,W,H} from './src/geo.js'
 const settings=defaults()
@@ -169,8 +173,11 @@ for(const site of [2,4,22,32,33,35]){
 }
 const [,,hutX,hutY]=land.api.campView
 add('hermitage',20,'Point',[hutX,hutY,land.api.walk(hutX,hutY)??hillBase],{kind:'camp',view:land.api.campView})
+// The life-size study is independent of the child-height walkthrough.
+const doorway=den(new Scene(),site())
+const {width,height,threshold,openAngle,pressAngle}=doorway.doorGeometry
 const doc={
- type:'FeatureCollection',version:'3D-07',parent:'atlas-02',width:W-X0,height:H-Y0,
+ type:'FeatureCollection',version:'3D-08',parent:'atlas-02',width:W-X0,height:H-Y0,
  bounds:[X0,Y0,W,H],
  coordinates:'Локальные единицы атласа. X вправо, Y к верхнему краю карты, Z вверх. Уровень воды равен нулю. Поля с суффиксом _m заданы в метрах.',
  heights:'Сечения трещины и параметры конусов заданы от подошвы холма. В слое site поле ground_z означает базовый рельеф или дно, deck_z — настил, rock_z — поверхность скалы, floor_z — пол. Высоты rise, sill_height и tree_height отсчитываются от земли. В слое vegetation поле root_z означает абсолютную отметку корней. В слое rock поле ascent задаёт опорные точки уступов с относительными высотами, climb_xyz — их фактический профиль от уровня воды.',
@@ -181,7 +188,10 @@ const doc={
  metres_per_unit:unit,hill_base_z:hillBase,defaults:settings,
  // Totals include procedural instances outside the surveyed vegetation layer.
  village:{crest_z:crest,palisade_height_m:wallHeight*unit,houses:views.villageDoors.length,residents:residents.length},
- wildlife:{hares:rabbit.residents,beavers:lodge.animals.length,fish_and_littoral:waterlife.counts,bird_routes:plants.api.birdRoutes.length},
+ hedgehog_study:{site:2,source_page:5,estimated:true,standing_m:[.33,.34],
+  door_width_m:width,door_height_m:height,threshold_m:threshold,handle_height_m:doorway.grip().y,
+  swing_rad:openAngle,press_rad:pressAngle,rest_xz_m:[appleSpot.x,appleSpot.z],duration_s:visitLength},
+ wildlife:{story_bird_scale:storyBirdScale,hares:rabbit.residents,beavers:lodge.animals.length,fish_and_littoral:waterlife.counts,bird_routes:plants.api.birdRoutes.length},
  hill_interior:{...land.api.groveStats,roots:land.api.rootStats,ferns:land.api.fernCount},
  botany:plants.api.botany,
  planting:{summit_pines:plants.api.summitPines,outer_trees:plants.api.outerTrees,lower_trees:plants.api.lowerTrees},

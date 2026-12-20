@@ -3,6 +3,7 @@ import {soundscape} from '../sounds.js'
 import {site} from './site.js'
 import {den} from './den.js'
 import {forest} from './trees.js'
+import {visit,appleSpot} from './visit.js'
 import {hedgehog} from './hedgehog.js'
 import {understory} from './understory.js'
 import {light,lens,soil} from './light.js'
@@ -19,33 +20,45 @@ function start(){
  const bank=den(scene,{ground,materials})
  const opts={ground,path,clear,materials,roof:bank.height}
  const wood=forest(scene,opts),floor=understory(scene,opts)
- soil(scene,opts,wood.trunks)
- const actor=new T.Group();actor.position.set(-.53,ground(-.53,1.15),1.15)
+ const actor=new T.Group()
+ actor.position.set(appleSpot.x,ground(appleSpot.x,appleSpot.z),appleSpot.z)
+ actor.rotation.y=appleSpot.yaw
  scene.add(actor)
- const hog=hedgehog(actor),sunlight=light(scene,renderer,phone)
- const draw=lens(renderer,scene,camera,sunlight.sun,phone)
+ const hog=hedgehog(actor)
+ scene.attach(hog.apple)
+ const shade=soil(scene,opts,wood.trunks,hog.apple.position)
+ const guest=visit(actor,hog,bank,ground,shade)
+ const sunlight=light(scene,renderer,phone)
+ const draw=lens(renderer,scene,camera,sunlight.sun,phone,actor)
  const panorama=new T.OrthographicCamera(-32,32,32,-32,.1,90)
  panorama.position.set(0,40,1);panorama.lookAt(0,0,0);panorama.updateMatrixWorld()
  floor.update(0,panorama);wood.update(0,panorama)
+ // Moving objects only leave a live contact shadow. A silhouette baked at
+ // the original apple position would stay behind when the hedgehog walks.
+ actor.visible=false;bank.setDoor(1,0)
  const bake=new T.WebGLRenderTarget(1,1)
  renderer.setRenderTarget(bake);renderer.render(scene,panorama)
  renderer.setRenderTarget(null);bake.dispose()
+ actor.visible=true;bank.setDoor(0,0)
 
  const poses={
-  den:[.75,.72,3.7,-.02,.72,0,49],
-  friend:[-.262,.13,1.535,-.53,.044,1.18,34],
+  den:[-.06,.385,1.91,.09,.233,.09,35],
+  friend:[.142,.231,1.112,.306,.148,.496,43],
   caps:[...floor.mushroomView,35],
   nut:[1.6,1.25,2.1,1.49,1.11,1.65,40],
   hazel:[-2.5,1.97,5.55,.02,1.83,-1.15,52],
-  trail:[.1,ground(.1,6.1)+1.1,6.1,0,.87,0,55]
+  trail:[.1,ground(.1,6.1)+1.1,6.1,0,.87,0,55],
+  door:[.15,.377,1.73,.119,.2,.142,42]
  }
  let yaw=0,pitch=0,flight=true,focus=2,blur=0,angle=49,selected='',hidden=false
+ let time=0
  const keys=new Set(),axes={x:0,y:0},pos=camera.position
  function resize(){
   renderer.setPixelRatio(Math.min(devicePixelRatio,phone?1.38:1.65,Math.sqrt((phone?840000:2130000)/(innerWidth*innerHeight))))
   renderer.setSize(innerWidth,innerHeight,false)
   camera.aspect=innerWidth/innerHeight
   camera.fov=Math.min(94,angle/Math.pow(Math.min(1,camera.aspect),.65))
+  if(selected==='door'||selected==='den')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,.99/camera.aspect))*180/Math.PI
   if(selected==='friend'||selected==='caps')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,1.35/camera.aspect))*180/Math.PI
   camera.updateProjectionMatrix()
  }
@@ -56,19 +69,34 @@ function start(){
   for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===selected)
  }
  function go(key){
-  const [x,y,z,a,b,c,fov]=poses[key]||poses.den
+  if(!Object.prototype.hasOwnProperty.call(poses,key))key='den'
+  const [x,y,z,a,b,c,fov]=poses[key]
+  if(key==='door')guest.begin(time)
+  if(key==='friend'&&guest.running)guest.reset(time)
   pos.set(x,y,z);yaw=Math.atan2(a-x,z-c);pitch=Math.atan2(b-y,Math.hypot(a-x,c-z))
   focus=pos.distanceTo(new T.Vector3(a,b,c));angle=fov;selected=key;flight=key!=='trail'
-  blur=key==='caps'||key==='friend'||key==='nut'?1.25:key==='den'?.31:.12
+  blur=key==='caps'||key==='nut'?1.25:key==='friend'?.64:key==='den'?.26:.12
   stop();resize();ui()
+ }
+ // Move around the visitor to see the latch, then reveal the vestibule.
+ // As soon as the viewer steers, control stays with them.
+ function follow(t){
+  const u=T.MathUtils.smoothstep(t,1.8,4.26)*(1-T.MathUtils.smoothstep(t,5.2,8.95))
+  const v=T.MathUtils.smoothstep(t,5.2,9.3)
+  const low=T.MathUtils.smoothstep(t,.96,2.3)*(1-T.MathUtils.smoothstep(t,2.62,3.94))
+  pos.set(.15+.427*u-.28*v,.377-.083*u,1.73-1.041*u-.07*v)
+  const target=new T.Vector3(.119-.044*u+.019*v,.20+.006*u-.078*low,.142-.06*u)
+  yaw=Math.atan2(target.x-pos.x,pos.z-target.z)
+  pitch=Math.atan2(target.y-pos.y,Math.hypot(target.x-pos.x,target.z-pos.z))
+  focus=pos.distanceTo(target)
  }
  function free(){
   if(selected){selected='';blur=0;ui()}
  }
  function blocked(x,y,z){
   if(x< -13||x>14||z< -10||z>19||y>12||y<ground(x,z)+.062)return true
-  if(y<bank.height(x,z)+.085||z<.23&&z>-.4&&Math.abs(x)<.51&&y<1.38)return true
-  if(y<.2&&Math.hypot(x+.53,z-1.15)<hog.radius+.034)return true
+  if(y<bank.height(x,z)+.085||z<.132&&z>-.4&&Math.abs(x)<.31&&y<.65)return true
+  if(y<actor.position.y+.23+.135*guest.pose.stand&&Math.hypot(x-actor.position.x,z-actor.position.z)<hog.radius-.048*guest.pose.stand+.022)return true
   return wood.blocked(x,y,z)
  }
  function toggle(){
@@ -90,7 +118,7 @@ function start(){
   function move(x,y,z){
    if(!flight){
     y=ground(x,z)+1.1
-    if(bank.height(x,z)>y-1.1||Math.hypot(x+.53,z-1.15)<.23)return
+    if(bank.height(x,z)>y-1.1||Math.hypot(x-actor.position.x,z-actor.position.z)<.23)return
    }
    if(!blocked(x,y,z))pos.set(x,y,z)
   }
@@ -113,10 +141,12 @@ function start(){
   if(e.code==='KeyF')toggle()
   if(e.code==='KeyH')clean()
   if(e.code==='KeyR')go('den')
+  if(e.code==='KeyO')go('door')
   if(e.code.startsWith('Digit')&&poses[Object.keys(poses)[+e.key-1]])go(Object.keys(poses)[+e.key-1])
  })
  window.addEventListener('keyup',e=>keys.delete(e.code))
  soundscape($('music'),()=> 'leaves')
+ $('knock').onclick=()=>go('door')
  $('mode').onclick=toggle;$('hide').onclick=clean
  $('help').onclick=()=>{stop();$('info').showModal()}
  for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>go(b.dataset.view)
@@ -151,12 +181,22 @@ function start(){
  const key=(...a)=>+a.some(k=>keys.has(k))
  let last=0
  function frame(ms){
-  const t=ms*.001,dt=clamp(t-last,0,.1);last=t
+  const now=ms*.001,dt=last?clamp(now-last,0,.1):0;last=now
   if(!$('info').open){
+   time+=dt
+   const t=time
    step(dt,axes.y+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),axes.x+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),
     rise+key('KeyE','Space')-key('KeyQ'),key('ShiftLeft','ShiftRight'))
+   if(selected==='door')follow(guest.elapsed(t))
    camera.rotation.set(pitch,-yaw,0,'YXZ');camera.updateMatrixWorld()
-   bank.update(t);wood.update(t,camera);floor.update(t,camera);hog.update(t,camera)
+   bank.update(t);wood.update(t,camera);floor.update(t,camera)
+   const running=guest.running
+   guest.update(t,camera)
+   $('knock').disabled=guest.running
+   if(running!==guest.running||$('knock').dataset.busy!==String(guest.running)){
+    $('knock').dataset.busy=String(guest.running)
+    $('knock').lastElementChild.textContent=guest.running?'Ёж у двери':running?'Ещё раз':'Открыть дверь'
+   }
    sunlight.update(t,camera);draw(focus,blur)
    $('loading').hidden=true
   }
@@ -164,7 +204,7 @@ function start(){
  }
  const place=location.hash.slice(1)
  go(Object.prototype.hasOwnProperty.call(poses,place)?place:'den')
- if(place==='inspect')window.grove={renderer,scene,camera,go,frame,step,poses,blocked,wood,bank,ground,toggle,sunlight}
+ if(place==='inspect')window.grove={renderer,scene,camera,go,frame,step,poses,blocked,wood,bank,ground,toggle,sunlight,actor,hog,guest,seek(t){time=t;last=0;frame(1000*t)}}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(()=>requestAnimationFrame(()=>{

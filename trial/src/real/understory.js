@@ -470,7 +470,7 @@ export function understory(parent,{ground,clear,path,materials={}}){
     return function add(x,z,k=1,tint=1){
       // Leave the eye line and whiskers clear in the ground-level portrait.
       if(material===leaves){
-        const d=Math.hypot(x+.36,z-1.37)
+        const d=Math.min(Math.hypot(x-.34,z-.64), Math.hypot(x-.69,z-.88))
         if(d<.93)k*=.09+.91*T.MathUtils.smoothstep(d,.38,.9)
       }
       const matrix=place(x,z,k,slope,offset)

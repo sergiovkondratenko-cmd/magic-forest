@@ -3,7 +3,7 @@ import {rng} from '../geo.js'
 
 // A single mesh with a denser sampling around the doorstep. Trail coordinates
 // are sampled in metres at the vertices; soil seams are broken up per pixel.
-export function soil(parent,{ground,path,materials},trunks){
+export function soil(parent,{ground,path,materials},trunks,apple){
  const grid=[]
  for(let i=-179;i<=179;i++){
   const k=Math.abs(i)
@@ -17,7 +17,7 @@ export function soil(parent,{ground,path,materials},trunks){
   const track=path(x,z)
   const d=Math.sqrt((x/3.43)**2+((z+3.39)/4.67)**2)-1
   const contact=Math.exp(-((Math.max(0,d)*7)**2))*T.MathUtils.smoothstep(1.32-z,.45,1.25)
-  const shade=1-.52*contact-.44*Math.exp(-((x+.53)**2/.029+(z-1.15)**2/.033))
+  const shade=1-.52*contact
   const streak=.10*Math.sin(x*.92+z*1.1)*Math.cos(x*1.67-z*.7)+.049*Math.cos(9*x-z)*Math.cos(2*x+4.2*z)
   tint.push(shade,streak+.5,T.MathUtils.clamp(.5-track*.8,0,1))
   if(i%n&&i>=n)faces.push(i-n-1,i-1,i,i-n-1,i,i-n)
@@ -53,11 +53,19 @@ export function soil(parent,{ground,path,materials},trunks){
  const obj=new T.Object3D()
  obj.rotation.x=-Math.PI/2
  let i=0
- for(const [x,z,r] of [...trunks,[-.53,1.15,.079],[-.53,1.30,.029]]){
+ for(const [x,z,r] of [...trunks,[apple.x,apple.z,.029]]){
   obj.scale.set(r*4.3,r*5.6,1);obj.position.set(x,ground(x,z)+.002,z);obj.updateMatrix()
   shades.setMatrixAt(i++,obj.matrix)
  }
+ shades.frustumCulled=false
  parent.add(shades)
+ return (p,yaw,stand)=>{
+  const offset=.045*stand
+  obj.position.set(p.x-offset*Math.sin(yaw),p.y+.0025,p.z-offset*Math.cos(yaw))
+  obj.rotation.set(-Math.PI/2,yaw,0,'YXZ')
+  obj.scale.set(.315,.462-.172*stand,1);obj.updateMatrix()
+  shades.setMatrixAt(i,obj.matrix);shades.instanceMatrix.needsUpdate=true
+ }
 }
 export function light(scene,renderer,phone){
  const fog=new T.Color(0xc6ceab)
@@ -73,7 +81,7 @@ export function light(scene,renderer,phone){
  const edge=new T.DirectionalLight(0xfff8ca,.72);edge.position.set(5,7,-10)
  // Warm bounce off the sunlit path reaches the shaded bank and apple.
  const bounce=new T.PointLight(0xffe3bb,.52,2.65)
- bounce.position.set(-.21,.64,1.68)
+ bounce.position.set(.01,.58,1.19)
  scene.add(sun,sun.target,dome,edge,bounce)
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false
  renderer.shadowMap.needsUpdate=true
@@ -113,11 +121,11 @@ export function light(scene,renderer,phone){
 
 // Finite-aperture lens with depth rejection. Only the close views use the
 // stronger blur. Mip-free render target keeps blades and spines sharp.
-export function lens(renderer,scene,camera,sun,phone){
+export function lens(renderer,scene,camera,sun,phone,actor){
  const hdr=renderer.extensions.has('EXT_color_buffer_float')
  const target=new T.WebGLRenderTarget(1,1,{type:hdr?T.HalfFloatType:T.UnsignedByteType,depthTexture:new T.DepthTexture(1,1)})
  const quad=new T.Scene(),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const u={photo:{value:target.texture},depth:{value:target.depthTexture},pixel:{value:new T.Vector2()},
+ const u={visitor:{value:actor.position},photo:{value:target.texture},depth:{value:target.depthTexture},pixel:{value:new T.Vector2()},
   focus:{value:3},strength:{value:0},shadow:{value:null},shadowMatrix:{value:sun.shadow.matrix},
   invProjection:{value:camera.projectionMatrixInverse},world:{value:camera.matrixWorld}}
  const shader=new T.ShaderMaterial({uniforms:u,depthTest:false,depthWrite:false,
@@ -126,6 +134,7 @@ export function lens(renderer,scene,camera,sun,phone){
  varying vec2 st;
  uniform sampler2D photo,depth,shadow;
  uniform vec2 pixel;
+ uniform vec3 visitor;
  uniform float focus,strength;
  uniform mat4 invProjection,world,shadowMatrix;
  float noise(vec2 p){return fract(52.982*fract(.06711056*p.x+.00583715*p.y));}
@@ -148,6 +157,15 @@ export function lens(renderer,scene,camera,sun,phone){
   }
   vec4 view=invProjection*vec4(st*2.-1.,1.,1.);
   vec3 ray=(world*vec4(view.xyz/-view.z,0.)).xyz;
+  // Sub-pixel spines sparkle during movement. Filter the radiance on
+  // the moving coat only, preserving the silhouette and distant textures.
+  vec3 local=world[3].xyz+ray*z-visitor;
+  if(blur<.12 && length(local.xz)<.23 && local.y>.015 && local.y<.365){
+   vec2 d=.58/vec2(textureSize(photo,0));
+   vec3 avg=texture2D(photo,st+d).rgb+texture2D(photo,st-d).rgb+
+            texture2D(photo,st+vec2(d.x,-d.y)).rgb+texture2D(photo,st+vec2(-d.x,d.y)).rgb;
+   c=mix(c,avg*.25,.62);
+  }
   float span=min(16.,z*length(ray));
   vec3 lightStart=(shadowMatrix*world[3]).xyz;
   vec3 dir=(shadowMatrix*vec4(normalize(ray),0.)).xyz;

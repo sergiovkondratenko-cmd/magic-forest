@@ -162,7 +162,7 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   }
 
   const rx=3.48,rz=4.67,h=2.36,cz=-3.39
-  const spring=.77,doorR=.34
+  const threshold=.022,doorR=.2,spring=threshold+.48-doorR
   function clip(x) {
     const u=abs(x),ramp=smooth(u,.46,1.18)
     return .04+.24*max(0,u-.408)+ramp*(.044*sin(12*x)+.021*sin(31*x)+.054*sin(4*x))
@@ -178,7 +178,7 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   }
   function front(x,y){
     const rim=hypot(x,max(0,y-spring))
-    const cut=clip(x)-.194*(1-smooth(rim,.345,.446))
+    const cut=clip(x)-.986*(1-smooth(rim,.361,.44))
     return min(cut,cz+rz*sqrt(max(0,1-(x/rx)**2-(y/h)**2)))
   }
   // The vestibule is actually recessed into the bank. Rings repeated more
@@ -200,7 +200,7 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
       const foot=min(0,ground(x,z))-.19
       const y=y0+crown(x,z)*smooth(y0,1.21,1.56)+foot*(1-smooth(y0,0,.36))
       const d=hypot(x,max(0,y-spring))
-      const shade=(.49+.57*smooth(y,.03,.77))*(.2+.8*smooth(d,.336,.523))
+      const shade=(.49+.57*smooth(y,.03,.77))*(.2+.8*smooth(d,.291,.48))
       const aboveDoor=smooth(cos(q),.79,.94)
       const moss=smooth(y+.119*sin(8*x+3*z)+.08*cos(15*x),.21+.62*aboveDoor,.86+.51*aboveDoor)
       const tint=pick(earth).clone().lerp(grassColor,moss)
@@ -212,21 +212,60 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
     wallRow=ring
   }
 
-  // The U-shaped jamb and lintel. A rebated inside edge catches the light
-  // just in front of the planks, a rounded outer edge meets the soil.
-  const jambColor=rgb('#a57549')
-  const trim=[[.326,-.087],[.326,-.009],[.332,.009],[.339,.011],[.34,.079],[.35,.096],[.355,.099],
-    [.359,.094],[.363,.099],[.407,.105],[.415,.1],[.421,.091],[.435,.086],[.441,.063],[.44,-.03]]
+  // Scale from Katya and the standing hedgehog in illustration 5.
+  // A separate structural leaf keeps the jamb and pins fixed as it opens.
+  const panel=new Surface(),ironwork=new Surface(),handle=new Surface()
+  const hall=new Surface(),lamp=new Surface()
+  const iron='#503c2d',brass='#f1ba59',antique='#b47a35'
+  function wheel(surface,x,y,z,profile,color,n=40) {
+    const tint=rgb(color)
+    let row
+    for(const [r,h,k=1] of profile){
+      const next=[]
+      for(let i=0;i<n;i++){
+        const a=tau*i/n
+        next.push(surface.point([x+sin(a)*r,y+cos(a)*r,z+h],tint,k*R(.94,1.04)))
+      }
+      next.push(next[0])
+      if(row)surface.band(row,next)
+      row=next
+    }
+  }
+
+  // A rolling earthen lip extends over the real recess in the soil. Its
+  // outer edge disappears into the old bank, leaving no exposed seams.
   let previous
+  for(let i=-1;i<=69;i++){
+    const q=PI*(max(0,min(i,68))/68-.5),base=i<0||i>68?-.043:spring
+    const row=[]
+    for(let j=0;j<=10;j++){
+      const r=.244+j*.032,x=sin(q)*r,y=base+cos(q)*r
+      const z=clip(x)+.019*sin(PI*j/10)+.011*sin(19*x+13*y)*sin(23*y)-.032*smooth(j,7,10)
+      // Continue the soil projection and the colour falloff over the lip.
+      const angle=Math.asin(x/(rx*sqrt(1-(y/h)**2)))
+      const lichen=smooth(y+.12*sin(13*x)+.06*cos(24*y),.39,.82)*(1-smooth(j,3,7))
+      const m=min(1,.49*lichen+smooth(y+.119*sin(8*x+3*z)+.08*cos(15*x),.83,1.37))
+      const shade=(.49+.57*smooth(y,.03,.77))*(.33+.67*smooth(j,0,6))
+      row.push(bank.point([x,y,z],pick(earth).clone().lerp(grassColor,m),shade*R(.88,1.07),
+        x*.71+angle*.51+z*.22,(z-y)*.71))
+      cover.push(m)
+    }
+    if(previous)bank.band(row,previous)
+    previous=row
+  }
+  const jambColor=rgb('#ac794a')
+  const trim=[[.346,-.033],[.213,-.033],[.208,-.018],[.208,.017],[.214,.022],[.214,.051],[.22,.062],
+    [.225,.065],[.227,.061],[.23,.066],[.257,.067],[.262,.065],[.265,.06],[.273,.058],[.277,.048],[.277,-.027]]
+  previous=null
   for(let i=-1;i<=65;i++) {
     const q=PI*(max(0,min(i,64))/64-.5)
-    const base=i<0||i>64?-.054:spring
-    const w=.0015*sin(13*q)+.003*sin(5*q+.5)
+    const base=i<0||i>64?-.043:spring
+    const w=.0009*sin(13*q)+.0015*sin(5*q+.5)
     const row=trim.map(([r,z],j)=>{
       const rr=r+w*(j/trim.length)
-      const uv=i===-1?-spring:i===65?PI*.38+spring:(q+PI/2)*.38
-      const k=[.23,.55,.79,.84,.69,1.18,1,.48,.96,1.1,1.19,.96,.72,.56,.23][j]
-      return wood.point([sin(q)*rr,base+cos(q)*rr,z+w],jambColor,k,1.2*(rr+z*.35),uv)
+      const uv=i===-1?-spring:i===65?PI*.24+spring:(q+PI/2)*.24
+      const k=[.23,.32,.49,.78,.96,.68,1.18,1,.48,.96,1.1,1.19,.96,.72,.56,.23][j]
+      return wood.point([sin(q)*rr,base+cos(q)*rr,z+w],jambColor,k,2*(rr+z*.35),uv*1.53)
     })
     if(previous)wood.band(row,previous)
     previous=row
@@ -234,92 +273,143 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   const doorTop=x=>spring+sqrt(max(0,doorR**2-x*x))
   const grain=['#a36b3c','#b68047','#93633b','#b68757','#a5743e','#ae7c44','#aa7444','#b1824e','#aa744a']
   const boards=grain.length
+  // Tongued boards meet on an unbroken dark backing, including the
+  // curved end grain and exposed latch edge seen from inside the reveal.
   for(let i=0;i<boards;i++){
     const origin=mix(-doorR,doorR,i/boards),w=2*doorR/boards
-    const plane=R(-.015,-.009),offset=R(0,1),ys=R(0,1)
+    const plane=R(-.0089,-.0072),offset=R(),ys=R()
     const color=rgb(grain[i])
-    const cross=[[.0008,-.04,.29],[.0008,-.006,.33],[.0033,0,1.19],[.023,.0007,1.01],[w-.003,0,.88],[w-.0007,-.004,.41],[w-.0007,-.043,.21]]
+    const cross=[[0,-.029,.42],[0,-.012,.39],[.0018,plane,1.13]]
+    for(let k=1;k<9;k++)cross.push([w*k/9,plane+.00036*sin(PI*k/9),1])
+    cross.push([w-.0018,plane,.98],[w,-.012,.54],[w,-.029,.47])
     let row
     for(const t of [0,.04,.14,.45,.9,1]){
-      const next=cross.map(([k,depth,tint])=>{
-        const x=origin+k,y=mix(.017,doorTop(x),t)
-        const shade=(.52+.56*smooth(y,0,.18))*(.64+.36*smooth(doorTop(x)-y,0,.12))*(.55+.45*smooth(doorR-abs(x),0,.08))
-        return wood.point([x,y,plane+depth],color,tint*shade,1.71*x+offset,y*.79+ys)
+      const next=cross.map(([k,z,tint])=>{
+        const x=origin+k,y=mix(threshold,doorTop(x),t)
+        const shade=(.54+.56*smooth(y,0,.12))*(.68+.32*smooth(doorTop(x)-y,0,.073))*(.56+.44*smooth(doorR-abs(x),0,.048))
+        return panel.point([x,y,z],color,tint*shade,2.46*x+offset,y*1.34+ys)
       })
-      if(row)wood.band(row,next)
+      if(row)panel.band(row,next)
       row=next
     }
   }
+  let back
+  for(let j=0;j<=108;j++){
+    const x=doorR*sin(PI*(j/108-.5)),y=doorTop(x)
+    const row=[[-.011,threshold],[-.029,threshold],[-.029,y],[-.008,y]].map(([z,p])=>
+      panel.point([x,p,z],rgb('#92603a'),.58,2.2*x,p+z))
+    if(back)panel.band(row,back)
+    back=row
+  }
 
-  const iron='#4d3a2c',brightIron='#6b543e',brass='#d29148',brassDark='#966636'
-  const petal=(x,y,z,r,color=iron)=>lump(metal,[x,y,z],[r,r,r*.51],color,.084,8,4)
-  // Two forged strap hinges. The tapered, bevel-edged tongues curl around
-  // vertical pins, each held by a hammered cap, with inset square nails.
-  for(const y of [.186,.67]){
+  const nail=(surface,x,y,z,r,color=iron)=>lump(surface,[x,y,z],[r,r,r*.53],color,.045,8,4)
+  for(const y of [.096,.267]){
     let row
-    for(const [x,w] of [[-.361,.028],[-.318,.028],[-.294,.032],[-.289,.027],[-.181,.018],[-.144,.013],[-.12,.019],[-.101,.004],[-.1,.001]]){
-      const next=[[-w,-.013,.5],[-w,.003,.54],[-w+.002,.006,1], [w-.002,.006,1],[w,.003,1.53],[w,-.013,.6]].map(([k,z,t])=>metal.point([x,y+k,z],rgb(iron),t))
-      if(row)metal.band(row,next)
+    for(const [x,w] of [[-.201,.014],[-.182,.014],[-.176,.017],[-.162,.014],[-.091,.008],[-.079,.011],[-.068,.0006]]){
+      const next=[[-w,-.011,.5],[-w,-.003,.54],[-w+.001,-.001,1],[w-.001,-.001,1],[w,-.003,1.53],[w,-.011,.6]]
+        .map(([k,z,t])=>ironwork.point([x,y+k,z],rgb(iron),t))
+      if(row)ironwork.band(row,next)
       row=next
     }
-    rod(metal,[[-.318,y-.054,.002],[-.318,y+.054,.002]],[.012,.012],brightIron,12)
-    for(const side of [-1,1])petal(-.318,y+.053*side,.002,.015,iron)
-    for(const x of [-.274,-.21,-.125])petal(x,y,.007,.008,brassDark)
+    rod(metal,[[-.2,y-.027,-.024],[-.2,y+.027,-.024]],[.007,.007],iron,12)
+    rod(metal,[[-.219,y,-.024],[-.2,y,-.024]],[.008,.008],iron,10)
+    rod(ironwork,[[-.2,y,-.024],[-.198,y,-.006]],[.007,.006],iron,10)
+    for(const side of [-1,1])nail(metal,-.2,y+.027*side,-.024,.008,antique)
+    for(const x of [-.166,-.125,-.081])nail(ironwork,x,y,-.001,.0046,antique)
   }
   for(const side of [-1,1]){
-    for(const y of [.16,.56,.74])petal(side*.384,y,.104,.012,brightIron)
-    for(const q of [.23,.67,1.34])petal(side*.384*sin(q),spring+.384*cos(q),.104,.011,brightIron)
+    for(const y of [.083,.237])nail(metal,side*.243,y,.067,.007)
+    for(const q of [.23,.67,1.34])nail(metal,side*.243*sin(q),spring+.243*cos(q),.067,.006)
   }
 
-  function wheel(surface,x,y,z,profile,color,n=44,waver=0) {
-    const tint=rgb(color)
-    let row
-    for(const [r,h,k=1] of profile){
-      const next=[]
-      for(let i=0;i<n;i++){
-        const a=tau*i/n,w=r+waver*sin(8*a)
-        next.push(surface.point([x+sin(a)*w,y+cos(a)*w,z+h],tint,k*R(.94,1.04)))
-      }
-      next.push(next[0])
-      if(row)surface.band(row,next)
-      row=next
-    }
-  }
-  // Ring knocker over a chased brass backplate, with separate swinging bail.
-  const kx=.204,ky=.47
-  wheel(metal,kx,ky,-.014,[[0,.018],[.029,.02],[.033,.015],[.036,.017],[.038,.019],[.042,.017],[.043,.004]],brassDark,40,.004)
-  for(let i=0;i<8;i++)petal(kx+.035*sin(i*PI/4),ky+.035*cos(i*PI/4),.006,.003,brass)
-  petal(kx,ky,.014,.019,brass)
-  rod(metal,[[kx-.021,ky,.022],[kx+.021,ky,.022]],[.009,.009],brass,12)
-  const bail=Array.from({length:33},(_,i)=>{
-    const angle=i*tau/32
-    return [kx+.046*sin(angle),ky+.05*(cos(angle)-1),.032-.009*cos(angle)]
-  })
-  rod(metal,bail,Array.from({length:9},(_,i)=>.005+.003*sin(PI*i/8)),brass,10)
-  petal(kx,ky-.099,.003,.014,brassDark)
-  wheel(metal,kx,ky-.163,-.011,[[0,.005],[.017,.005],[.019,.004],[.021,.007],[.024,.004],[.024,0]],brassDark,24)
-  petal(kx,ky-.158,-.005,.006,'#140f0c')
-  rod(metal,[[kx,ky-.158,-.004],[kx,ky-.174,-.004]],[.002,.005],'#1d140c',7)
+  // Pressing the brass lever and moving the leaf are independent. Both
+  // transforms are also used for the paw target, including halfway poses.
+  const pivot=v(.164,.198,.020),touch=v(.135,.205,.020)
+  wheel(ironwork,pivot.x,pivot.y,-.009,[[0,.008],[.016,.007],[.018,.005],[.02,.007],[.022,.005],[.022,0]],antique)
+  for(const d of [-1,1])nail(ironwork,pivot.x,pivot.y+.014*d,-.001,.0023,brass)
+  wheel(ironwork,.164,.156,-.009,[[0,.004],[.01,.004],[.011,.006],[.012,.004],[.012,0]],antique,24)
+  nail(ironwork,.164,.158,-.004,.0034,'#1b0d03')
+  rod(ironwork,[[.164,.158,-.004],[.164,.15,-.004]],[.0012,.0028],'#1e1108',8)
+  rod(handle,[[.164,.198,-.004],[.164,.198,.02]],[.009,.006,.008],brass,16)
+  lump(handle,[.164,.198,.02],[.009,.009,.009],brass,0,18,10,1)
+  rod(handle,[[.164,.198,.02],[.154,.198,.02],[.135,.198,.02],[.111,.198,.02]],
+    [.007,.005,.007,.007],brass,16,12)
+  lump(handle,[.111,.198,.02],[.007,.007,.007],brass,0,16,8,1)
 
-  // A small circular bullseye with a turned lip and four leaded panes.
-  const wy=.848
-  wheel(metal,0,wy,-.014,[[.079,.006,.64],[.079,.022],[.084,.029,1.3],[.089,.028],[.091,.023,.7],
-    [.11,.017,.7],[.115,.019],[.117,.021,1.23],[.121,.018],[.122,0]],brassDark,64)
-  for(let i=0;i<12;i++)petal(.101*sin(i*PI/6),wy+.101*cos(i*PI/6),.006,.0055,brass)
-  wheel(glass,0,wy,-.001,[[0,.006],[.042,.005],[.063,.004],[.08,.001,.61]],'#ffcb72',48)
+  const wy=.376
+  wheel(ironwork,0,wy,-.009,[[.039,.005,.64],[.039,.011],[.042,.015,1.3],[.044,.014],[.045,.012,.7],
+    [.055,.01,.7],[.058,.011],[.06,.012,1.2],[.061,.009],[.061,0]],antique,64)
+  for(let i=0;i<12;i++)nail(ironwork,.051*sin(i*PI/6),wy+.051*cos(i*PI/6),.002,.0028,brass)
+  wheel(glass,0,wy,-.002,[[0,.003],[.021,.003],[.032,.002],[.04,.001,.61]],'#ffcb72',48)
   for(let i=0;i<2;i++){
-    const x=i*.08,y=(1-i)*.08
-    rod(metal,[[-x,wy-y,.012],[x,wy+y,.012]],[.004,.004],iron,8)
+    const x=i*.04,y=(1-i)*.04
+    rod(ironwork,[[-x,wy-y,.005],[x,wy+y,.005]],[.002,.002],iron,8)
   }
 
-  // Naturally split ochre fieldstones, half embedded under the jamb. The
-  // blades and tufts below soften their joins with the path and exposed clay.
-  const rocks=['#d2b595','#c4bca1','#c4ac84','#ae966d','#b7aa82','#c2b598']
-  lump(stone,[0,.002,.122],[.415,.025,.168],'#d5bda0',.08,22,6,.48)
-  for(let i=0;i<3;i++){
-    const x=[-.15,.179,.04][i],z=[.396,.402,.639][i]
-    lump(stone,[x,ground(x,z)-.006,z],[i===2?.215:.158,.023,.124],pick(rocks),.17,15,5,.69)
+  // Fully closed entrance hall. Timber ribs and a small lamp lend depth
+  // even at glancing angles. Baked amber falloff avoids a scene-wide light.
+  function board(x,y,z,w,h,d,color){
+    const tint=rgb(color)
+    const corner=(a,b,c)=>{
+      const px=x+a*w/2,py=y+b*h/2,pz=z+c*d/2
+      const k=.32+.75*smooth(py,.019,.18)
+      return hall.point([px,py,pz],tint,k,2.14*px+1.3*pz,1.52*py+.4*pz)
+    }
+    const lower=[],upper=[]
+    for(const [a,c] of [[-1,-1],[-1,1],[1,1],[1,-1],[-1,-1]]){
+      lower.push(corner(a,-1,c))
+      upper.push(corner(a,1,c))
+    }
+    hall.band(lower,upper)
+    for(const l of [lower,upper])hall.idx.push(l[0],l[1],l[2],l[2],l[3],l[0])
   }
+  board(0,.0087,-.36,.535,.025,.718,'#ae7542')
+  board(0,.549,-.354,.535,.024,.68,'#825432')
+  for(const s of [-1,1]){
+    board(s*.258,.274,-.354,.024,.548,.68,'#a1663b')
+    for(const z of [-.095,-.448,-.638])board(s*.238,.274,z,.019,.548,.028,'#83542d')
+  }
+  for(let i=0;i<10;i++)board((i-4.5)*.052,.27,-.67,.0523,.54,.023,pick(grain))
+  board(0,.269,-.688,.55,.55,.01,'#56321e')
+  for(const y of [.044,.498])board(0,y,-.644,.49,.041,.036,'#64452c')
+  // A bench, two jars and a wall lamp sit beyond the arc of the leaf.
+  board(.054,.123,-.564,.303,.024,.12,'#be884b')
+  for(const x of [-.068,.18])board(x,.068,-.565,.025,.11,.097,'#7e4e30')
+  for(const x of [-.042,.037]){
+    lump(hall,[x,.166,-.563],[.029,.034,.029],'#af612d',.016,15,8)
+    rod(hall,[[x,.188,-.563],[x,.21,-.563]],[.021,.016,.023],'#cd8349',14)
+    lump(hall,[x,.21,-.563],[.021,.004,.021],'#694226',0,14,4)
+  }
+  board(.115,.331,-.628,.072,.141,.021,'#60401e')
+  for(const y of [.279,.375])board(.115,y,-.58,.082,.012,.083,'#4e3118')
+  lump(lamp,[.115,.326,-.576],[.031,.048,.03],'#ffc269',.006,13,8,.52)
+  for(const s of [-1,1])board(.115+s*.031,.326,-.55,.005,.094,.005,'#584023')
+
+  // A single broad, worn sill with a near-level landing and a gentle
+  // transition into the earth. The actor uses exactly the same profile.
+  function landing(x,z){
+    const side=.285-.024*smooth(z,.241,.32)+.006*sin(34*z+8*x)+.002*sin(117*z+4*x)
+    const toe=.313+.004*sin(27*x)+.002*cos(108*x)-.024*smooth(abs(x),.182,.282)
+    return smooth(z,-.11,-.018)*(1-smooth(z,.259,toe))*(1-smooth(abs(x),.247,side))
+  }
+  function step(x,z){
+    return mix(ground(x,z),.0215,landing(x,z))
+  }
+  let stair
+  for(let j=0;j<=56;j++){
+    const row=[],z=mix(-.018,.326,j/56)
+    for(let i=0;i<=58;i++){
+      const x=mix(-.297,.297,i/58)
+      const k=landing(x,z),wear=sin(61*x+35*z)*sin(83*z-59*x)
+      const y=step(x,z)-.0025*(1-k)**2+.001*wear*(1-k)
+      row.push(stone.point([x,y,z],rgb('#d5bda0'),.48+.56*k+.086*wear,1.5*x,1.7*z))
+    }
+    if(stair)stone.band(row,stair)
+    stair=row
+  }
+  // Preserve the previous distribution of stones, roots and vegetation.
+  seed=1008777129
+  const rocks=['#d2b595','#c4bca1','#c4ac84','#ae966d','#b7aa82','#c2b598']
   for(const side of [-1,1]){
     let y=-.028
     const layers=side>0?3:2
@@ -333,7 +423,8 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   for(let i=0;i<104;i++){
     const x=pick([-1,1])*R(.426,1.97),z=front(x,0)+R(-.082,.35)
     const w=i<18?R(.076,.148):R(.012,.068)
-    lump(stone,[x,ground(x,z)+R(-.029,.008),z],[w,w*R(.4,.92),w*R(.67,1.32)],pick(rocks),.246,7,4)
+    const u=x>0&&x-w*1.3<.44&&z>.12?x+.26:x
+    lump(stone,[u,ground(u,z)+R(-.029,.008),z],[w,w*R(.4,.92),w*R(.67,1.32)],pick(rocks),.246,7,4)
   }
 
   // Old hazel roots, emerging in waves from the bank. Following the soil
@@ -420,7 +511,7 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
       const x=(i/80-1)*1.795
       const edge=h*sqrt(max(0,1-(x/rx)**2-((clip(x)-cz)/rz)**2))
       const fringe=.334+.087*sin(9*x)+.044*cos(19*x)+.017*sin(41*x)
-      const lintel=(spring+sqrt(max(0,.425**2-x*x)))*(1-smooth(abs(x),.43,.69))
+      const lintel=(.77+sqrt(max(0,.425**2-x*x)))*(1-smooth(abs(x),.43,.69))
       const y0=mix(max(edge-fringe,lintel),edge+.34,t)
       const depth=(.094+.017*sin(24*x+t*9)+.009*cos(41*x+17*t)+R(-.007,.007))*sin(PI*t)**.56
       const z0=front(x,y0)
@@ -459,7 +550,7 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   for(let i=0;i<76;i++) {
     const x=R(-1.57,1.57)
     const y=h*sqrt(max(0,1-(x/rx)**2-((clip(x)-cz)/rz)**2))-.186+.082*sin(9*x)
-    if(hypot(x,max(0,y-spring))<.55)continue
+    if(hypot(x,max(0,y-.77))<.55)continue
     const a=[x,y,clip(x)+.068]
     for(let leaf=0;leaf<3;leaf++)ivy(a,(leaf-1)*.92+R(-.2,.2),R(.046,.103),pick(ivyTones),R(.74,1.17))
   }
@@ -489,11 +580,50 @@ export function den(parent,{ground=()=>0,materials={}}={}) {
   stone.finish(parent,'Дикий камень',rough(materials.stone,.009))
   vines.finish(parent,'Плющ',{...rough(ivyTexture(R),.00027),roughness:.65},false)
   leaves.finish(parent,'Плети и осока',{roughness:.94},false)
-  metal.finish(parent,'Кованая фурнитура',{metalness:.55,roughness:.37,bumpMap:materials.stone||null,bumpScale:.00044})
-  const light=glass.finish(parent,'Окошко',{emissive:0xff9231,emissiveMap:materials.stone||null,roughness:.26},false)
+  const hinge=new T.Group(),leaf=new T.Group(),lever=new T.Group()
+  hinge.name='Петли двери Ежа'
+  hinge.position.set(-.2,0,-.024)
+  leaf.name='Створка'
+  leaf.position.copy(hinge.position).multiplyScalar(-1)
+  lever.name='Ось нажимной ручки'
+  lever.position.copy(pivot)
+  parent.add(hinge)
+  hinge.add(leaf)
+  leaf.add(lever)
+  const bronze={metalness:.56,roughness:.34,bumpMap:materials.stone||null,bumpScale:.00032}
+  metal.finish(parent,'Шарниры и нагели',bronze)
+  panel.finish(leaf,'Дубовые доски',{...rough(oak,.0011),roughness:.78},false)
+  ironwork.finish(leaf,'Кованые петли и накладки',bronze,false)
+  const hardware=handle.finish(lever,'Латунный рычаг',{...bronze,metalness:.48,roughness:.28},false)
+  hardware.position.copy(pivot).multiplyScalar(-1)
+  const light=glass.finish(leaf,'Окошко',{emissive:0xff9231,emissiveMap:materials.stone||null,roughness:.26},false)
+  const foyer=hall.finish(parent,'Прихожая',{...rough(oak,.0011),roughness:.89},false)
+  foyer.material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying vec3 hallPosition;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n hallPosition=position;')
+    shader.fragmentShader='varying vec3 hallPosition;\n'+
+      shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        vec3 offset=hallPosition-vec3(.115,.326,-.576);
+        totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.61,.24)*(.21+.053/(.009+dot(offset,offset)));
+      `)
+  }
+  const lantern=lamp.finish(parent,'Свет прихожей',{emissive:0xffae49},false)
   function update(t){
-    light.material.emissiveIntensity=2.31+.12*sin(2.8*t)+.05*sin(5.42*t+.5)
+    const glow=2.31+.12*sin(2.8*t)+.05*sin(5.42*t+.5)
+    light.material.emissiveIntensity=glow
+    lantern.material.emissiveIntensity=glow*.86
+  }
+  const doorGeometry=Object.freeze({width:2*doorR,height:.48,threshold,top:spring+doorR,
+    hingeX:hinge.position.x,hingeZ:hinge.position.z,openAngle:85*PI/180,pressAngle:32*PI/180})
+  function setDoor(open=0,press=0){
+    hinge.rotation.y=T.MathUtils.clamp(open,0,1)*doorGeometry.openAngle
+    lever.rotation.z=T.MathUtils.clamp(press,0,1)*doorGeometry.pressAngle
+  }
+  function grip(out=v()){
+    return out.copy(touch).sub(pivot).applyQuaternion(lever.quaternion).add(pivot)
+      .sub(hinge.position).applyQuaternion(hinge.quaternion).add(hinge.position)
   }
   update(0)
-  return {height,update}
+  setDoor()
+  return {height,update,step,setDoor,grip,doorGeometry}
 }

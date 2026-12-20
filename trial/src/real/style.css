@@ -21,7 +21,7 @@ b{padding:0 6px;color:#ffdd9b}
 dialog{background:#fff5dd;color:var(--ink);border-radius:24px;border:none;width:min(90vw,420px);padding:25px}
 dialog::backdrop{background:#101c17a0}dialog button{background:var(--ink);color:white;width:100%;margin:16px 0}dialog a{display:block;text-align:center;color:var(--ink)}
 #loading{inset:0;display:grid;align-content:center;text-align:center;gap:15px;background:radial-gradient(ellipse at center,#344731,#0b1511);padding:24px}
-#stick,#height,[hidden],.hidden header,.hidden aside,.hidden footer,.hidden:before{display:none!important}
+#stick,#height,[hidden],.hidden #knock,.hidden header,.hidden aside,.hidden footer,.hidden:before{display:none!important}
 @media(hover:hover){button:not([aria-pressed=true]):hover,#mode:hover{background:#42533d;color:white}}
 @media(pointer:coarse),(max-width:640px){
  :root{--x:max(14px,env(safe-area-inset-left),env(safe-area-inset-right));--y:max(16px,env(safe-area-inset-top))}
@@ -39,3 +39,8 @@ dialog::backdrop{background:#101c17a0}dialog button{background:var(--ink);color:
 @media(max-width:510px){nav button{font-size:clamp(11px,3.2vw,14px);padding:0 1.95vw}}
 @media(max-width:345px){nav button{padding:0 1.35vw}}
 #music{color:#172617;background:#e0dfc3}
+
+#knock{left:var(--x);top:calc(var(--y) + clamp(75px,6.25vw,107px));background:var(--cream);color:var(--ink);box-shadow:0 2px 14px #0b1b1566;gap:8px;transition:none}
+#knock:disabled{background:#19251bcb;color:var(--cream);cursor:default}
+@media(max-width:690px),(pointer:coarse){#knock{top:calc(var(--y) + 59px);height:37px;padding:0 13px;font-size:13px}}
+@media(max-height:510px){#knock{top:calc(var(--y) + 55px)}}

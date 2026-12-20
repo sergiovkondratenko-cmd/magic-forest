@@ -61,6 +61,8 @@ const plumage={
   remiz:     ['Ремез',.594,0xc4c1b8,0xa45c36,0xe4ceaa,0x804025,0xf6dbba,0x2c2723]
 }
 
+// Only the two named storytellers get a slight change of scale.
+export const storyBirdScale=Object.freeze({crow:1.06,magpie:1.04})
 function bird(species,material,cache){
   const magpie=species==='magpie',story=magpie||species==='crow'
   const [name,length,cap,coat,belly,wing,bar,bill]=plumage[species]
@@ -68,7 +70,7 @@ function bird(species,material,cache){
   const group=new T.Group()
   group.name=name
   const span=magpie?1.97:species==='robin'?1.02:1.33
-  const scale=length/(span+(story?1:.82))
+  const scale=(storyBirdScale[species]??1)*length/(span+(story?1:.82))
   group.scale.setScalar(scale)
   const feet=story?0x28272a:0x725038
   for(const side of [-1,1]){
@@ -354,8 +356,12 @@ export function buildBirds(c,perches,reeds=[]){
     if(root.visible){
       const phrase=(t%5.8)/5.8,part=phrase*2%1
       const talking=part<.84?Math.max(0,sin(4.6*part*tau)):0
-      crow.animate(t,phrase<.5?talking:0,0,-.086,.042*talking)
-      magpie.animate(t+.65,phrase<.5?0:talking,0,.12,.034*talking)
+      const speaking=phrase<.5
+      const tilt=.19*sin(Math.PI*part)**2
+      crow.animate(t,speaking?talking:0,0,-.086,speaking?.048*talking:.014*tilt)
+      magpie.animate(t+.65,speaking?0:talking,0,.12,speaking?.018*tilt:.041*talking)
+      crow.neck.rotation.x=speaking?0:-tilt
+      magpie.neck.rotation.x=speaking?tilt:0
     }
     for(const route of routes){
       const {a,b,out,back,group,animate,offset,travel,pause,turn,item,nest,chicks,find,loose,cycle,forage}=route
