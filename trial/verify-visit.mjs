@@ -28,6 +28,26 @@ assert(Math.abs(latch.y-.205)<.001)
 guest.update(0,camera)
 const standing=position(hog.crown).y-actor.position.y
 assert(standing>.325&&standing<.345&&standing<height)
+// Compare the profile, independent of the viewer's projection. A raised
+// head still has a sloping bridge, with both eyes well above the nose.
+const eyes=[],ears=[]
+actor.traverse(part=>{
+ if(part.name==='Dark cornea')eyes.push(part)
+ if(part.name==='Pinna')ears.push(part)
+})
+assert.equal(eyes.length,2)
+assert.equal(ears.length,2)
+for(const time of [0,1.5,2.32,3.8,4.08,5.2]){
+ guest.update(time,camera)
+ const nose=position(hog.nose)
+ for(const eye of eyes){
+  const centre=position(eye),drop=centre.y-nose.y
+  const ahead=Math.hypot(centre.x-nose.x,centre.z-nose.z)
+  assert(drop>.012&&drop<.035&&ahead>.045&&ahead<.07,'Muzzle profile at '+time)
+ }
+ assert(ears.every(ear=>position(ear).y>nose.y+.029))
+}
+guest.reset(0)
 let pressed=0,pushed=0,open=0
 guest.begin(0)
 for(let j=0;j<=Math.round(visitLength*100);j++){

@@ -158,7 +158,7 @@ export function hedgehog(parent) {
   const [neck,head]=hinge(root,0,64,58)
   const [jaw,chin]=hinge(head,0,42,96)
   const shell=batch(),coat=batch(),quills=batch(),face=batch(),mask=batch()
-  neck.scale.set(1.19,1.105,1)
+  neck.scale.set(1.095,1.095,1.022)
   const whiskers=batch(),lower=batch(),chinFur=batch()
   quills.band=[]
   const ears=[],eyes=[]
@@ -208,11 +208,18 @@ export function hedgehog(parent) {
   }
   function spine(p,n,buffer=quills,lengthScale=1) {
     const along=V(.22*sin(.09*p.z)+.11*jitter(),-.26,-1)
+    if(buffer!==quills){
+      // The short forehead spines part to the sides and flatten at the nape.
+      along.x+=p.x*.023
+      along.z+=1.37*smooth(60,90,p.z)
+    }
     along.addScaledVector(n,-along.dot(n)).normalize()
     const bend=along.clone().multiplyScalar(span(.06,.23))
     const d=n.clone().multiplyScalar(span(.62,1.35)).add(along)
     d.add(V(.53*jitter(),.32*jitter(),.44*jitter())).normalize()
-    const len=lengthScale*span(17,25)*(1-.26*smooth(42,83,p.z))
+    // Shorter quills over the moving ears allow the head to swivel.
+    const clearance=smooth(52,66,p.z)*smooth(16,25,abs(p.x))*smooth(108,94,p.y)
+    const len=lengthScale*span(17,25)*(1-.26*smooth(42,83,p.z))*(1-.84*clearance)
     const r=span(.43,.68)
     const u=V().crossVectors(d,abs(d.y)>.88?V(1):V(0,1)).normalize()
     const v=V().crossVectors(d,u)
@@ -249,69 +256,99 @@ export function hedgehog(parent) {
         if(spiny(p,n)) spine(p,n)
         else {
           const ruff=p.z>38 && p.y>46
+          const ear=smooth(60,72,p.z)*smooth(66,80,p.y)*smooth(12,22,abs(p.x))
           const direction=ruff?V(.45*Math.sign(p.x),.15,-1):V(.18*jitter(),-.9,-.62)
-          hair(coat,p,n,c.lerp(C(0xe1cdaa),rand()*.57),direction,span(6,12),.28,.58)
+          hair(coat,p,n,c.lerp(C(0xe1cdaa),rand()*.57),direction,span(6,12)*(1-.82*ear),.28,.58)
           if(ruff) for(let j=0;j<3;j++) {
             hair(coat,p.clone().add(V(jitter(),jitter(),jitter())),n,c.clone().multiplyScalar(span(.39,1.08)),
-              V(.63*Math.sign(p.x),.13,-1),span(6,13),.21,.77)
+              V(.63*Math.sign(p.x),.13,-1),span(6,13)*(1-.87*ear),.21,.77)
           }
         }
       }
     })
-  // The little cap follows the head as the neck turns away from the mantle.
-  const cap=batch()
-  cap.band=[]
-  loft(face,[[-7,66,.3,.3],[7,68,25,22],[31,72,37,32],[48,75,42,30],
-    [65,75,39,27],[73,76,32,24],[80,78,25,18],[87,78,.1,.1]],46,3,()=>C(0x513d2f),{
-    density:(p,n)=>p.z<57 && p.y>71 ? .11 : 1.3,
-    emit:(p,n,c)=>{
-      if(p.z<59-8*smooth(21,39,abs(p.x)) && p.y>60+15*smooth(24,39,abs(p.x))) {
-        spine(p,n,cap,.57)
-      } else {
-        hair(mask,p,n,c.lerp(C(0xc4a57c),.62*rand()),V(p.x*.019,(p.y-68)*.023,-1),span(4,8),.24,.46)
-      }
-    }})
-  finishQuills(head,cap)
   finish(body,shell,'Undercoat')
   finishQuills(body,quills)
   fluff(body,coat)
 
-  // Pale facial fringe, dark mask tapering from the eyes to the muzzle.
-  function shade(p,n) {
-    const x=abs(p.x),z=p.z,y=p.y
-    const cheek=smooth(46,80,z)*smooth(118,92,z)*smooth(85,62,y)
-    const shade=bell((y-67)/11)*bell((z-100)/15)*smooth(12,27,x)
-    return C(0x987b60).lerp(C(0xd7c8ae),cheek).lerp(C(0x5b4534),bell(x/20)*smooth(70,87,y)*.8)
-      .lerp(C(0x45372d),smooth(97,126,z)).lerp(C(0x261d18),shade)
-      .lerp(C(0x2c2620),smooth(131,144,z)).multiplyScalar(span(.55,.93))
+  // One continuous skull, from the nape through the cheeks and nasal bridge.
+  // The eyes sit below a steep brow. The muzzle tapers down to a much
+  // narrower tip, while the pale underside stays nearly level in profile.
+  const cap=batch()
+  cap.band=[]
+  const skull=[
+    [-6,66,.3,.3],[12,67,28,26],[31,69,39,34],[49,69,43,37],
+    [64,68,43,39],[77,67,40,39],[87,65,36,36],[96,61,31.8,31],
+    [103,57,27,25.5],[111,52,22,19.5],[119,48,17.7,14.1],
+    [127,45.5,14,10.5],[135,43,10.1,7.6],[142,41.4,7,5.6],[146,41,.2,.2]
+  ]
+  function crest(p) {
+    const x=abs(p.x)
+    // A small widow's peak and a channel for each ear.
+    const front=85+4*bell((x-10)/6)-27*smooth(12,37,x)+2*cos(.53*x)+1.3*sin(p.x*1.7)
+    return p.z<front && p.y>62+32*smooth(34,78,p.z)+3*sin(.28*p.z)
   }
-  loft(face,[[35,67,.3,.3],[49,67,33,32],[65,65,43,39],[81,63,42,36],[95,61,36,30],
-    [106,58,29,23],[115,55,22,16],[124,52,17,12],[135,49,11,8],[143,47,7,6],[146,47,.1,.1]],
-    66,4,shade,{density:(p)=>p.z<53 ? .36 : 1.83,
-      emit:(p,n,c)=>{
-        const len=span(4,9)*mix(1,.2,smooth(96,142,p.z))
-        const light=rand()<.14
-        if(light) c.lerp(C(0xe1d6ba),.48*smooth(135,87,p.z))
-        c.multiplyScalar(span(.46,1.36))
-        hair(mask,p,n,c,V(p.x*.019,(p.y-68)*.023,-1),len,.208,.52)
-      }})
-  loft(lower,[[80,39,.2,.2],[94,40,23,13],[110,39,18,8],[122,39,13,5],
-    [132,40,8,3.6],[138,40,.2,.2]],36,3,()=>C(0x725e4c),{
-    density:()=>1.8,
-    emit:(p,n,c)=>hair(chinFur,p,n,c,V(.4*jitter(),-.4,-1),span(2,4),.16)
+  function shade(p) {
+    if(crest(p))return C(0x503e2d)
+    const x=abs(p.x),z=p.z,y=p.y
+    const cheek=smooth(38,64,z)*(1-smooth(95,128,z))*smooth(72,44,y)
+    const brow=bell((y-77)/10)*bell((z-94)/13)
+    const orbit=bell((y-61)/12)*bell((z-104)/16)*smooth(10,24,x)
+    const whiskerPad=bell((y-45)/5.5)*bell((z-122)/9)
+    const furrow=bell((x-4)/5)*smooth(83,95,z)*smooth(125,111,z)
+    const tear=bell((y-58-.57*(z-103))/6)*bell((z-94)/12)*smooth(12,25,x)
+    const stripe=bell((y-60+.52*(z-105))/7.5)*smooth(99,116,z)
+    const cream=C(0xead8b6)
+    return C(0xb79b7e).lerp(cream,.74*brow+.99*cheek)
+      .lerp(C(0x705841),.76*smooth(101,134,z))
+      .lerp(C(0x503c31),stripe*.59)
+      .lerp(C(0xedd4ab),whiskerPad*.49)
+      .lerp(C(0x483b35),.47*furrow+.68*tear)
+      .lerp(C(0x31241f),orbit)
+      .lerp(C(0x4b3831),.9*smooth(134,145,z))
+      .lerp(cream,.78*smooth(48,33,y)*smooth(139,118,z))
+      .multiplyScalar(span(.67,1.04))
+  }
+  loft(face,skull,72,4,shade,{
+    density:p=>crest(p)?.146:p.z<44?.38:1.98,
+    emit:(p,n,c)=>{
+      if(crest(p)){
+        const fringe=smooth(72,90,p.z)
+        spine(p,n,cap,.87-.41*fringe+.15*bell((p.z-34)/17))
+        return
+      }
+      const x=abs(p.x),z=p.z,y=p.y
+      const cheek=bell((y-50)/19)*bell((z-84)/24)
+      const eye=bell((y-62)/9)*bell((z-103)/9)*smooth(14,24,x)
+      const ear=smooth(24,33,x)*smooth(69,80,y)*smooth(99,85,z)*smooth(53,69,z)
+      const len=span(4.3,8.1)*(1+.47*cheek-.81*eye)*mix(1,.18,smooth(90,138,z))*(1-.93*ear)
+      // Fur fans down and back around the dark eye patches.
+      const flow=V(p.x*.013,(p.y-65)*.022-.25*cheek,-1)
+      if(rand()<.16)c.lerp(C(0xf1e2c3),.4*smooth(141,90,z))
+      c.multiplyScalar(span(.54,1.19))
+      hair(mask,p,n,c,flow,len,.202,.44)
+    }})
+  finishQuills(head,cap)
+
+  // The moving part of the jaw nestles under the cheeks. The hinge is
+  // buried in the head so that chewing never exposes a separate chin.
+  loft(lower,[[91,43,.1,.1],[100,40,16,7.1],[110,38.4,16.6,6.4],[120,36.1,13.4,5.0],
+    [129,35,10,3.7],[134,35,6.7,2.7],[137,35,.1,.1]],40,3,
+    p=>C(0xc7aa87).lerp(C(0x725644),smooth(114,138,p.z)).multiplyScalar(span(.69,.98)),{
+    density:()=>1.7,
+    emit:(p,n,c)=>hair(chinFur,p,n,c,V(.35*jitter(),-.17,-1),span(3,6.2),.16)
   })
   for(const s of [-1,1]) {
-    stroke(lower,[[s*17,40,113],[s*14,40,120],[s*10,41,128],[s*7,41,134],[0,41,138]],
-      [.4,1,1.1,.8,.7],Array(5).fill(0x241811))
+    stroke(lower,[[s*14,38,120],[s*11.6,37.5,125],[s*8.4,37.1,131],[s*5,36.7,135],[0,36.3,137]],
+      [.07,.28,.46,.35,.19],Array(5).fill(0x412e23))
     for(let i=0;i<14;i++) {
       const t=rand()
-      const x=17-6*t,y=span(45,52),z=123+12*t,len=span(19,41)
-      const dy=span(-14,15),dz=span(-22,25)
+      const x=16.1-6.5*t,y=span(41,48)-3*t,z=121+13*t,len=span(17,36)
+      const dy=span(-14,15),dz=span(-22,22)
       stroke(whiskers,[[x*s,y,z],[(x+.4*len)*s,y+dy*.45+1,z+dz*.52],
-        [(x+len)*s,y+dy,z+dz]],[.146,.105,.014],Array(3).fill(rand()<.7?0x332924:0xc9b7a2),4,3)
+        [(x+len)*s,y+dy,z+dz]],[.147,.105,.014],Array(3).fill(rand()<.76?0x45362b:0xa5937c),4,3)
     }
     for(let i=0;i<4;i++) {
-      const x=span(25,31),y=span(73,79),z=span(96,101)
+      const x=span(22,26),y=span(68,74),z=span(95,100)
       const dx=span(10,19),dy=span(5,16),dz=span(4,16)
       stroke(whiskers,[[s*x,y,z],[s*(x+.46*dx),y+dy*.42,z+.57*dz],[s*(x+dx),y+dy,z+dz]],
         [.14,.09,.008],Array(3).fill(0x504336),4,3)
@@ -323,9 +360,9 @@ export function hedgehog(parent) {
   fluff(chin,chinFur)
   finish(head,whiskers,'Vibrissae',{},false)
 
-  const snout=group(head,0,47,145)
+  const snout=group(head,0,41,144.6)
   const wet=batch(),pits=batch()
-  ball(wet,0,0,0,8.4,5.8,6.3,0x352e2c,0,0,0,30)
+  ball(wet,0,0,0,8.4,5.8,6.3,0x241b19,0,0,0,30)
   for(let i=0;i<121;i++) {
     const a=rand()*tau,w=span(.07,1.53)
     const r=span(.12,.43)
@@ -338,16 +375,16 @@ export function hedgehog(parent) {
       [.33,.93,.8,.11],Array(4).fill(0x322c2a))
   }
   stroke(pits,[[0,0,6.27],[0,-2,5.98],[0,-5,3.0]],[.08,.24,.44],Array(3).fill(0x120c0b))
-  finish(snout,wet,'Wet rhinarium',{roughness:.34})
+  finish(snout,wet,'Wet rhinarium',{roughness:.255})
   finish(snout,pits,'Nostrils')
   for(const s of [-1,1]) {
-    const socket=group(head,s*29,67,103)
-    socket.rotation.y=s*.88
-    socket.scale.set(1.22,1.22,1.13)
+    const socket=group(head,s*26,62,102.5)
+    socket.rotation.y=s*.91
+    socket.scale.set(1.14,1.135,1.04)
     const blink=group(socket)
     const lids=batch(),iris=batch(),shine=batch()
     eyes.push(blink)
-    ball(lids,0,0,-1.75,7.4,6.65,3.9,0x34271f,0,0,0,24)
+    ball(lids,0,0,-1.75,7.4,6.65,3.9,0x453124,0,0,0,24)
     ball(iris,0,0,.4,5.25,4.94,4.3,0x291910,0,0,0,36)
     ball(iris,0,.12,1.48,4.3,4.13,3.39,0x090706,0,0,0,32)
     for(const top of [-1,1]) {
@@ -363,39 +400,50 @@ export function hedgehog(parent) {
     finish(blink,shine,'Reflected sky',{emissive:0x7b888f,roughness:.22},false)
 
     // Ear concha with folded outer helix and short hairs around the edge.
-    const ear=group(head,s*40,83,73)
-    ear.scale.setScalar(.86)
-    ear.rotation.y=s*.49
-    ear.rotation.z=-s*.22
+    const ear=group(head,s*41.2,79,78.7)
+    ear.scale.set(1.16,1.36,1.15)
+    ear.rotation.y=s*.85
+    ear.rotation.z=-s*.245
     ears.push(ear)
     const concha=batch(),fuzz=batch(),fold=batch()
-    const rings=[[.004,-4,0x43281f],[.26,-3.6,0x57332b],[.57,-2,0x845448],
-      [.79,1,0x966a5c],[.88,2.5,0x81584a],[.98,2.05,0x6e5548],
-      [1,0,0x655245],[.94,-2,0x6e5746],[.68,-5,0x65503e],[.01,-6.5,0x463528]]
+    const rings=[[.004,-4,0x774839],[.26,-3.6,0x966450],[.57,-2,0xb77c66],
+      [.79,1,0xc99579],[.88,2.5,0xb6876c],[.98,2.05,0xc1a486],
+      [1,0,0xb89d7c],[.94,-2,0xb39372],[.68,-5,0x917556],[.01,-6.5,0x725238]]
     const N=48
     for(const [r,z,color] of rings) {
       for(let j=0;j<N;j++) {
-        const a=j*tau/N,x=11.7*r*cos(a)*(1+.16*sin(a)),y=8+14.6*r*sin(a)
-        const p=V(x,y,z+1.3*sin(2*a)*r)
+        const a=j*tau/N
+        const x=11.7*r*cos(a)*(1+.12*sin(a)-.17*sin(a)**2)+s*2.1*r*sin(a)
+        const y=8+15.8*r*sin(a)+s*.88*r*sin(2*a)
+        const p=V(x,y,z+s*1.55*sin(2*a)*r+.98*r*r*cos(3*a)*s)
         const id=concha.pos.length/3,next=id+(j===N-1?1-N:1)
         concha.pos.push(...p.toArray())
         concha.tint.push(...C(color).multiplyScalar(span(.91,1.08)).toArray())
         if(id>=N) quad(concha,id-N,id,next,next-N)
-        if(r>=.88) for(let i=0;i<6;i++) {
+        if(r>=.79) for(let i=0;i<8;i++) {
           hair(fuzz,p.clone().add(V(jitter(),jitter(),jitter())),V(cos(a),sin(a),0),
-            C(rand()<.54?0x8f7560:0xcbb299),V(-s*.8,1,-.9),span(1,3.3),.11)
+            C(rand()<.54?0xab8c69:0xe3cdac),V(-s*.8,1,-.9),span(1,3.5),.13)
         }
       }
     }
+    // Soft tufts overlap the bottom rim, where the ear joins the cheek.
+    for(let i=0;i<620;i++){
+      const a=span(-2.97,-.20),r=span(.84,1.05)
+      const x=11.7*r*cos(a)+s*1.9*r*sin(a),y=8+15*r*sin(a)
+      const col=C(0x9c7e5c).lerp(C(0xead8b2),rand())
+      hair(fuzz,V(x,y,span(.6,2.2)),V(0,0,1),col,V(.75*s,.65+.6*sin(a),0),span(1.5,4.1),.13)
+    }
     stroke(fold,[[s*3,-1,1],[s*6,3,.8],[s*5.8,7,-.1],[s*6.9,12,.12],[s*5,16,.62]],
-      [.3,1.4,1.26,.83,.04],[0x724c3b,0x805244,0x96685a,0x835242,0x935d49],7)
+      [.3,1.3,1.1,.77,.04],[0xaf8265,0xd69a81,0xdb9e84,0xc68e79,0xac725c],7)
     stroke(fold,[[s,2,-.8],[s*3,5,-1.18],[s*6,7,-.42]],
-      [.06,1.13,.66],[0x5d382f,0x725142,0x8a5446],7)
+      [.06,.86,.54],[0xa26e57,0xd69e83,0xc3866b],7)
     finish(ear,fold,'Antihelix')
     finish(ear,concha,'Pinna')
     fluff(ear,fuzz)
   }
 
+  // Keep the limb, apple and crumb sampling stable when the face changes.
+  seed=1501334966
   // Each leg has shoulder/hip, elbow/knee, wrist/ankle and five long-clawed
   // digits. The pads are the contact points for the ground and the latch.
   const upAxis=V(0,1)
@@ -624,8 +672,8 @@ export function hedgehog(parent) {
     neck.position.set(0,-2,89).applyMatrix4(mantle.matrix)
     neck.position.z+=34*phase+1.35*sniff*(.23+.77*up)
     neck.position.y+=.59*sin(t*4)+.62*eat+8*phase+1.42*stride-4*reach+3*look*cos(2*gait)
-    const nod=mix(-.03,.204-.36*up+.025*eat,feeding)-.225*look-.10*phase
-    neck.rotation.set(nod-gradient+.36*reach+.012*sin(t*3.3)+.041*stride*sin(2*gait),
+    const nod=mix(.019,.133-.27*up+.025*eat,feeding)-.073*look-.024*phase
+    neck.rotation.set(nod-gradient+.235*reach+.012*sin(t*3.3)+.041*stride*sin(2*gait),
       .031*sin(t*2.3)+up*.265*sin(t*2)*feeding+.064*stride*cos(gait)+side*.34*reach,
       .018*sin(t*3.6)+.076*up*cos(t*2)*feeding-.048*look)
     for(const limb of legs) limb.solve(t,stand,stride,gait,reach,hand,floor)
@@ -633,16 +681,16 @@ export function hedgehog(parent) {
     jaw.rotation.x=.058*eat+bite*(.043+.081*chew)
     jaw.position.x=.77*bite*sin(14*t)
     crumb.visible=bite>.01
-    crumb.position.set(4,41.4,134+bite*2.38)
+    crumb.position.set(4,35,134+bite*2.38)
     crumb.scale.set(bite,bite*(.62+.46*chew),bite)
     wedge.rotation.y=.35+.016*eat
     wedge.position.z=.00062*eat
-    snout.position.y=47+.54*sniff
-    snout.scale.x=1.1+.04*cos(19*t)
+    snout.position.y=41+.54*sniff
+    snout.scale.set(.839+.022*cos(19*t),.93,1)
     for(let i=0;i<2;i++) {
       const blink=bell((time-2.32)/.067)+bell((time-7.05)/.058)+bell((time-10.92)/.072)
       eyes[i].scale.y=1-.98*blink
-      ears[i].rotation.x=.037*sin(t*4.52+i)+.31*bell((time-3.8-i*.28)/.106)-
+      ears[i].rotation.x=-.295+.037*sin(t*4.52+i)+.31*bell((time-3.8-i*.28)/.106)-
         .16*bell((time-8.59-i*.6)/.076)
     }
   }

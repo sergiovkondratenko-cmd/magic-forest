@@ -48,7 +48,8 @@ function start(){
   nut:[1.6,1.25,2.1,1.49,1.11,1.65,40],
   hazel:[-2.5,1.97,5.55,.02,1.83,-1.15,52],
   trail:[.1,ground(.1,6.1)+1.1,6.1,0,.87,0,55],
-  door:[.15,.377,1.73,.119,.2,.142,42]
+  door:[.15,.377,1.73,.119,.2,.142,42],
+  portrait:[.184,.308,.871,.275,.273,.522,30]
  }
  let yaw=0,pitch=0,flight=true,focus=2,blur=0,angle=49,selected='',hidden=false
  let time=0
@@ -58,7 +59,7 @@ function start(){
   renderer.setSize(innerWidth,innerHeight,false)
   camera.aspect=innerWidth/innerHeight
   camera.fov=Math.min(94,angle/Math.pow(Math.min(1,camera.aspect),.65))
-  if(selected==='door'||selected==='den')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,.99/camera.aspect))*180/Math.PI
+  if(selected==='door'||selected==='den'||selected==='portrait')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,.99/camera.aspect))*180/Math.PI
   if(selected==='friend'||selected==='caps')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,1.35/camera.aspect))*180/Math.PI
   camera.updateProjectionMatrix()
  }
@@ -66,16 +67,16 @@ function start(){
   $('mode').setAttribute('aria-pressed',flight)
   $('mode').lastElementChild.textContent=flight?'Полёт':'Пешком'
   document.body.classList.toggle('walk',!flight)
-  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===selected)
+  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===(selected==='portrait'?'friend':selected))
  }
  function go(key){
   if(!Object.prototype.hasOwnProperty.call(poses,key))key='den'
   const [x,y,z,a,b,c,fov]=poses[key]
   if(key==='door')guest.begin(time)
-  if(key==='friend'&&guest.running)guest.reset(time)
+  if((key==='friend'||key==='portrait')&&guest.running)guest.reset(time)
   pos.set(x,y,z);yaw=Math.atan2(a-x,z-c);pitch=Math.atan2(b-y,Math.hypot(a-x,c-z))
   focus=pos.distanceTo(new T.Vector3(a,b,c));angle=fov;selected=key;flight=key!=='trail'
-  blur=key==='caps'||key==='nut'?1.25:key==='friend'?.64:key==='den'?.26:.12
+  blur=key==='caps'||key==='nut'?1.25:key==='portrait'?.87:key==='friend'?.64:key==='den'?.26:.12
   stop();resize();ui()
  }
  // Move around the visitor to see the latch, then reveal the vestibule.
@@ -86,9 +87,20 @@ function start(){
   const low=T.MathUtils.smoothstep(t,.96,2.3)*(1-T.MathUtils.smoothstep(t,2.62,3.94))
   pos.set(.15+.427*u-.28*v,.377-.083*u,1.73-1.041*u-.07*v)
   const target=new T.Vector3(.119-.044*u+.019*v,.20+.006*u-.078*low,.142-.06*u)
+  aim(target)
+ }
+ function aim(target){
   yaw=Math.atan2(target.x-pos.x,pos.z-target.z)
   pitch=Math.atan2(target.y-pos.y,Math.hypot(target.x-pos.x,target.z-pos.z))
   focus=pos.distanceTo(target)
+ }
+ // Frame both the upright and feeding poses. Follow the change of stance
+ // only, keeping the camera steady when the animal breathes or sniffs.
+ const portraitTarget=new T.Vector3()
+ function portrait(stand){
+  const high=T.MathUtils.smoothstep(stand,0,.88)
+  pos.set(.184,.114+.194*high,.871)
+  aim(portraitTarget.set(.242+.033*high,.079+.194*high,.541-.019*high))
  }
  function free(){
   if(selected){selected='';blur=0;ui()}
@@ -149,7 +161,7 @@ function start(){
  $('knock').onclick=()=>go('door')
  $('mode').onclick=toggle;$('hide').onclick=clean
  $('help').onclick=()=>{stop();$('info').showModal()}
- for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>go(b.dataset.view)
+ for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>go(b.dataset.view==='friend'&&selected==='friend'?'portrait':b.dataset.view)
  canvas.onpointerdown=e=>{
   if(hidden){clean();return}
   if(drag)return
@@ -188,10 +200,11 @@ function start(){
    step(dt,axes.y+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),axes.x+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),
     rise+key('KeyE','Space')-key('KeyQ'),key('ShiftLeft','ShiftRight'))
    if(selected==='door')follow(guest.elapsed(t))
-   camera.rotation.set(pitch,-yaw,0,'YXZ');camera.updateMatrixWorld()
-   bank.update(t);wood.update(t,camera);floor.update(t,camera)
    const running=guest.running
    guest.update(t,camera)
+   if(selected==='portrait')portrait(guest.pose.stand)
+   camera.rotation.set(pitch,-yaw,0,'YXZ');camera.updateMatrixWorld()
+   bank.update(t);wood.update(t,camera);floor.update(t,camera)
    $('knock').disabled=guest.running
    if(running!==guest.running||$('knock').dataset.busy!==String(guest.running)){
     $('knock').dataset.busy=String(guest.running)
