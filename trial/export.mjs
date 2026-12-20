@@ -87,6 +87,9 @@ const reached=new Set([0])
 for(const id of reached)for(const neighbor of adjacent[id])reached.add(neighbor)
 assert.equal(reached.size,nodes.length,'unreachable underground room')
 line('approach',35,[...land.api.climb,caves.entry],{kind:'ascent'})
+for(const [mark,name,[x,y,u,v]] of [['35а','Начало тропы',land.api.caveSpawn],['35б','Вход в пещеру',land.api.caveView]]){
+ add('cave_stop',35,'Point',[x,y,land.api.walk(x,y)],{mark,name,target_xy:[u,v]})
+}
 for(const [i,access] of land.api.access.entries()){
  line('approach',32+i,access.map(([x,y])=>[x,y,walk(x,y)]),{kind:'from_gorge'})
 }
@@ -158,7 +161,7 @@ for(const site of [2,4,22,32,33,35]){
   const home=world.openCabin({site,door})
   for(const [index,{label,y,outline,view}] of home.rooms.entries()){
    add('home_room',site,'Polygon',[[...outline,outline[0]]],{
-    local_no:door?.id??site,home:home.name,room_no:index+1,room:label,level:y?2:1,
+    local_no:door?.id??site,home:home.name,room_no:index+1,room:label,level:home.rooms[index].level??(y?2:1),
     floor_z:view[5],height_m:y,view_xy:view.slice(0,2)})
   }
   world.closeCabin()
@@ -167,13 +170,13 @@ for(const site of [2,4,22,32,33,35]){
 const [,,hutX,hutY]=land.api.campView
 add('hermitage',20,'Point',[hutX,hutY,land.api.walk(hutX,hutY)??hillBase],{kind:'camp',view:land.api.campView})
 const doc={
- type:'FeatureCollection',version:'3D-06',parent:'atlas-02',width:W-X0,height:H-Y0,
+ type:'FeatureCollection',version:'3D-07',parent:'atlas-02',width:W-X0,height:H-Y0,
  bounds:[X0,Y0,W,H],
  coordinates:'Локальные единицы атласа. X вправо, Y к верхнему краю карты, Z вверх. Уровень воды равен нулю. Поля с суффиксом _m заданы в метрах.',
  heights:'Сечения трещины и параметры конусов заданы от подошвы холма. В слое site поле ground_z означает базовый рельеф или дно, deck_z — настил, rock_z — поверхность скалы, floor_z — пол. Высоты rise, sill_height и tree_height отсчитываются от земли. В слое vegetation поле root_z означает абсолютную отметку корней. В слое rock поле ascent задаёт опорные точки уступов с относительными высотами, climb_xyz — их фактический профиль от уровня воды.',
  map_frame:'bounds содержит минимальные X и Y, затем максимальные X и Y игровой области. Внешние дуги берегов могут лежать за её границей.',
  underground:'В cave_hall заданы номинальные контуры залов на уровне пола и отметки сводов. В cave_tunnel оси проходят по полу через центры залов. Узел 0 соответствует внутреннему порогу пещеры, остальные номера совпадают с room_no. Подземные номера не меняют реестр мест.',
- rooms:'В слое home_room указаны внутренние планы в системе координат входа. Помещения показываются отдельно от внешнего мира, площади не задают контур крыши. Идентификатор дома состоит из link и local_no. В bird_nest показаны точки крепления гнёзд и места кормления или сбора материала. В water_view заданы точки осмотра воды.',
+ rooms:'В слое home_room указаны внутренние планы в системе координат входа. У десяти домов деревни, избушки Лисы и дома Волка план и стены определены размерами фасада и скатами крыши. В дупле три круглых яруса. Две точки перехода к Пещере Гномов находятся в cave_stop. Идентификатор дома состоит из link и local_no. В bird_nest показаны точки крепления гнёзд и места кормления или сбора материала. В water_view заданы точки осмотра воды.',
  profiles:'В stream_axis записан профиль дна. Подходы approach заданы по поверхности. Слой den описывает проекции оболочек норы и хатки с отметками пола в центре. В interior_route поле z_reference указывает, дана высота камеры (eye) или пола (floor).',
  metres_per_unit:unit,hill_base_z:hillBase,defaults:settings,
  // Totals include procedural instances outside the surveyed vegetation layer.

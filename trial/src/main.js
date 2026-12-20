@@ -1,4 +1,7 @@
+import {meadowLife} from './meadow.js'
 import * as T from 'three'
+import {soundscape} from './sounds.js'
+import {visitsUI} from './visits.js'
 import {clockUI} from './daylight.js'
 import {sky} from './sky.js'
 import {names} from './geo.js'
@@ -27,10 +30,11 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.6'
+ const settings=defaults(),store='forest.atlas02.settings.7'
  try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
  const clock=clockUI()
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
+ const onMeadow=meadowLife(scene,world)
  // Bake the static forest shadow once per change rather than once per frame.
  const ortho=new T.OrthographicCamera(-1380,1380,1220,-1220,1,3500)
  ortho.position.set(768,1650,-612);ortho.lookAt(768,0,-612)
@@ -84,7 +88,24 @@ function game(){
    if(e.target===d&&(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom))close()
   }
  }
- const go=id=>{close();player.visit(+id);ui();tip(names[id])}
+ const go=id=>{
+  close()
+  if(id==='35а'||id==='35б'){
+   player.visit(35)
+   if(id==='35б')player.otherView()
+   tip(id==='35б'?'Вход в Пещеру Гномов':'Начало тропы к пещере')
+  }else{player.visit(+id);tip(names[id])}
+  ui()
+ }
+ $('friends').onclick=()=>show('album')
+ visitsUI((key,hint)=>{bookmark(key);tip(hint)})
+ soundscape($('music'),()=>{
+  if(p.cabin||p.rabbit)return 'nest'
+  if(p.mole||p.under||p.camp)return 'cave'
+  if(p.z<0)return 'deep'
+  if(clock.tick().alt<0)return 'night'
+  return [3,7,8,9,10,11,12,14,15,16,17,18].includes(player.place())?'water':'leaves'
+ })
  $('clock').onclick=()=>show('daylight')
  $('detail').onclick=()=>{player.detail();ui();$('toast').classList.remove('show')}
  $('angle').onclick=()=>{player.otherView();ui();$('toast').classList.remove('show')}
@@ -160,6 +181,7 @@ function game(){
   if(key.startsWith('Arrow')||key==='Space')e.preventDefault()
   pressed.add(key)
   if(e.repeat)return
+  if(key==='KeyB')show('album')
   if(key==='KeyF')switchMode(!p.flight)
   if(key==='KeyM')show('atlas')
   if(key==='KeyH')body.classList.toggle('clean')
@@ -229,6 +251,7 @@ function game(){
    setSky(camera,player.inside(),!!p.cabin,clock.tick())
   }
   world.update(camera,time*.001,p.under,p.rabbit,p.mole,p.cabin)
+  onMeadow(camera,time*.001,player.inside())
   if(time-lastMap>120){
    redraw();lastMap=time
    body.classList.toggle('swimming',!!p.swim)
@@ -250,12 +273,13 @@ function game(){
   requestAnimationFrame(frame)
  }
  // Bookmarks use the same actions as the map, including the fish camera.
- function bookmark(){
-  const spot=location.hash.slice(1)
-  const route=new Map([['mother',[26,'shelter','detail']],['pike',[3,'shelter','shelter']],
+ function bookmark(spot=location.hash.slice(1)){
+  const route=new Map([['meadow',[21]],['trail',[35]],['cave',[35,'otherView']],['hollow',[22,'shelter']],
+   ['hedgehog',[2]],['news',[25,'otherView']],['mother',[26,'shelter','detail']],['pike',[3,'shelter','shelter']],
    ['kits',[7,'detail']],['reed',[15,'detail']],['birds',[24,'detail']],['grove',[20,'detail']],
    ['wolf',[33,'shelter','detail']],['fox',[32,'shelter','detail']],['bottom',[17,'detail']]])
-  if(spot==='spring'){close();player.room(world.ctx.caves.rooms[11].name)}
+  if(spot==='attic'){close();player.cottage(0);player.otherView()}
+  else if(spot==='spring'){close();player.room(world.ctx.caves.rooms[11].name)}
   else if(route.has(spot)){
    const [site,...actions]=route.get(spot)
    close();player.visit(site)
@@ -264,8 +288,8 @@ function game(){
   ui();redraw()
  }
  bookmark()
- window.addEventListener('hashchange',bookmark)
- if(location.hash==='#inspect')window.forest={clock,world,player,go,camera,renderer,scene,frame,ui}
+ window.addEventListener('hashchange',()=>bookmark())
+ if(location.hash==='#inspect')window.forest={bookmark,clock,world,player,go,camera,renderer,scene,frame,ui}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(()=>requestAnimationFrame(()=>{

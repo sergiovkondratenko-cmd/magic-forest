@@ -1,3 +1,5 @@
+import {trunk,sill} from './squirrel-tree.js'
+import {houseProfile} from './house-profile.js'
 import {buildVillage,houseFinish} from './village05.js'
 import {buildBurrows} from './burrows.js'
 import * as THREE from 'three'
@@ -132,16 +134,22 @@ export function buildHomes(c) {
   const villageDoors=[],houseDoors={}
   const cottages=['Дом углежога','Дом пекаря','Дом кузнеца','Дом ткачихи','Дом пасечника',
     'Дом пильщика','Дом гончара','Дом травницы','Дом повара','Дом часовщика']
+  // A continuous gable closes the roof down to the wall return. The two
+  // overhangs belong to the roof, never to the upstairs floor plan.
+  const gableProfile=new THREE.Shape()
+  gableProfile.moveTo(-1,0)
+  gableProfile.lineTo(1,0)
+  gableProfile.lineTo(1,.16)
+  gableProfile.lineTo(0,1)
+  gableProfile.lineTo(-1,.16)
+  gableProfile.closePath()
+  const gable=new THREE.ExtrudeGeometry(gableProfile,{depth:1,bevelEnabled:false})
   c.layers.roof.forEach((f,i)=>{
-    const id=+f.properties.link, scale=c.scale(id)
-    const [a,b,d,e]=f.geometry.coordinates[0]
-    const x=(a[0]+b[0]+d[0]+e[0])/4,y=(a[1]+b[1]+d[1]+e[1])/4
-    const w=hypot(b[0]-a[0],b[1]-a[1]), depth=hypot(e[0]-a[0],e[1]-a[1])
-    const front=id===4&&y<970?-1:1
+    const id=+f.properties.link,wolf=id===33,fox=id===32
+    const {x,y,w,depth,front,half,z,h,run,rise,scale,vertical,thickness}=houseProfile(c,i)
     const floor=c.base(x,y)
     locate(x,y,floor,scale,front===1?0:PI)
-    const half=w*.42, z=depth*.415
-    const wolf=id===33, fox=id===32, h=wolf?15:fox?13:12+i%3
+    frame.scale(new V(1,vertical/scale,1))
     c.box(x,y,half*scale,z*scale)
     c.shadow(x,y,w*.78*scale,depth*.78*scale)
     box('#655244',0,-.95,0,w*.89,4,depth*.87)
@@ -193,10 +201,20 @@ export function buildHomes(c) {
       box(edge,u,h*.47,-z-.86,.33,4.44,.21)
       box(edge,u,h*.47,-z-.86,3.92,.33,.21)
     }
-    const run=w/2, rise=run*.8, angle=atan2(rise,run), length=hypot(run,rise)
-    for(let k=0;k<7;k++) {
-      box(k%2?'#b36b37':'#a55c2e',0,h+(k+.5)*rise/7,0,
-          2*half*(7-k)/7,rise/7+.02,z*2)
+    const angle=atan2(rise,run),length=hypot(run,rise)
+    add(gable,wolf?'#87766a':fox?'#aa673b':'#bd7843',0,h,-z,half,rise,z*2)
+    // A carved sunburst above the round attic light.
+    for(const sign of [-1,1]){
+      const face=sign*(z+.13)
+      for(const side of [-1,1]){
+        stick(edge,[side*(half-1),h,face],[side*2.09,h+rise-2.1,face],.37)
+        stick(edge,[side*4.3,h,face],[side*4.3,h+rise*.67,face],.29)
+      }
+    }
+    for(let k=0;k<=10;k++){
+      const a=k*PI/10
+      const ray=d=>[cos(a)*d,h+3+sin(a)*d,z+.43]
+      stick(k%2?edge:'#f3b760',ray(2.33),ray(k%2?3.02:3.57),.12)
     }
     ball(dark,0,h+3,z+.28,2.15,2.15,.4)
     ball('#ffd384',0,h+3,z+.43,1.63,1.63,.45)
@@ -206,7 +224,7 @@ export function buildHomes(c) {
       i%4===0?['#476458','#527766','#3e615e']:['#ad4128','#ba512b','#d6733b','#a34428']
     for(const side of [-1,1]) {
       const tilt=[0,0,-side*angle]
-      box(edge,side*run*.5,h+rise*.5,0,length+1,1.9,depth,tilt)
+      box(edge,side*run*.5,h+rise*.5,0,length+1,thickness,depth,tilt)
       for(let j=0;j<6;j++){
         const u=(j+.5)/6
         box(picks(tiles),side*run*u,h+rise*(1-u)+1.14,0,length/6+1.1,1,depth,tilt)
@@ -331,12 +349,6 @@ export function buildHomes(c) {
     const choose=palette=>palette[Math.floor(seed()*palette.length)]
     const radial=(a,r,z)=>[r*cos(a),z,r*sin(a)]
     const tone=['#714225','#916036','#88552f','#754426','#805029','#a56b39']
-    const trunk=[ // elevation, radius and offset of each ring
-      [-3,14,0,0],[1,11,0,0],[6,8.8,0,0],[12,7.9,0,0],
-      [21,7.5,0,0],[31,7.2,-.8,.45],[48,7.2,.8,-1],[73,7.1,2.5,0],
-      [102,6.6,-2,2],[132,5.7,-2,-4],[169,4.8,4,-2],
-      [206,3.5,0,5],[242,1.8,-3,0]
-    ]
     // Continuous fluting from the root flare to the crown. Twist each
     // successive ring to carry the grain around the bends of the trunk.
     const ribs=52, positions=[],colors=[]
@@ -405,7 +417,7 @@ export function buildHomes(c) {
     for(let j=0;j<8;j++)canopy(choose(sunny),24*cos(j*.785),262+5*seed(),24*sin(j*.785),15,14,15)
     // The fork, its perch and the hollow follow the bend of the trunk at
     // 49.5 plan units above the roots (about 12 m at the trial scale).
-    const sill=49.5, rise=h+(sill-13.5)*s
+    const rise=h+(sill-13.5)*s
     const ax=x+.9*s,ay=y+.94*s
     locate(ax,ay,rise,s)
     for(const side of [-1,1]){

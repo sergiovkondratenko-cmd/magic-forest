@@ -243,7 +243,7 @@ export function createWalker(world){
   20:['Весь склон','К входу',()=>[683,175,...sites[20],-.17,27+107*world.settings.relief]],
   24:['Просека сверху','К пню',()=>[531,204,550,268,-1.16,162]],
   30:['Ущелье сверху','На тропу',()=>world.systems.land.api.gorgeView],
-  35:['Показать вход','К подножию',()=>world.systems.land.api.caveView]
+  35:['Ко входу в пещеру','К началу тропы',()=>world.systems.land.api.caveView]
  }
  function otherView(){
   if(state.cabin)return nextRoom(true)

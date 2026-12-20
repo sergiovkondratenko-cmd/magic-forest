@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# Device preview on a trusted private Wi-Fi only. Two fixed resources, random URL,
+# Device preview on a trusted private Wi-Fi only. Three fixed resources, random URL,
 # automatic shutdown after 20 minutes. No other filesystem or form endpoints.
 use strict;
 use warnings;
@@ -26,16 +26,17 @@ open my $dev,'<:raw','/dev/urandom' or die "$!";
 read($dev,$random,16)==16 or die "$!";
 my $nonce=unpack('H*',$random);
 my $port=$listener->sockport;
-my $url="http://$host:$port/$nonce";
+my $url="http://$host:$port/$nonce/";
 sub load_file {
     open my $f,'<:raw',"$FindBin::Bin/$_[0]" or die "$!";
     local $/; return scalar <$f>;
 }
 my $html=load_file('index.html');
+my $study=load_file('hedgehog/index.html');
 my $qr=load_file('pair.html');
 $qr=~s/__URL__/$url/g;
 print "На iPhone откройте в Safari\n$url\n\nДействует 20 минут в вашей сети. Для остановки нажмите Ctrl+C.\n";
-system('/usr/bin/open',"$url/qr") if $^O eq 'darwin';
+system('/usr/bin/open',"${url}qr") if $^O eq 'darwin';
 $SIG{PIPE}='IGNORE';
 my $end=time()+1200;
 while(time()<$end){
@@ -48,7 +49,10 @@ while(time()<$end){
         my $line=<$client> // '';
         while(my $header=<$client>){last if $header =~ /^\r?\n$/}
         my $path=($line =~ /^GET (\S+) HTTP/)[0] // '';
-        my $body=$path eq "/$nonce"?$html:($path eq "/$nonce/qr"?$qr:'');
+        $path =~ s/\?.*$//;
+        my $body=($path eq "/$nonce/" || $path eq "/$nonce/index.html") ? $html :
+            $path eq "/$nonce/hedgehog/index.html" ? $study :
+            $path eq "/$nonce/qr" ? $qr : '';
         my $status=length($body)?'200 OK':'404 Not Found';
         print $client "HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ".length($body)."\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n$body";
     };

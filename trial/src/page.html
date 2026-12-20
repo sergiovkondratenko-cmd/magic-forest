@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#17382e"><link rel="icon" href="data:,"><title>Лес Волшебных Зверей · Прогулка 06</title>
+<meta name="theme-color" content="#17382e"><link rel="icon" href="data:,"><title>Лес Волшебных Зверей · Прогулка 07</title>
 <style>/*STYLE*/</style></head><body>
 <canvas id="view" aria-label="Трёхмерный лес. Потяните, чтобы осмотреться."></canvas>
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
@@ -21,11 +21,17 @@
 <button id="shelter" class="glass" hidden></button><button id="detail" class="glass" hidden></button><div id="depth" class="glass" hidden></div></div>
 <div id="dot"></div>
 <div id="modes" class="glass"><button id="walk"><svg><use href="#foot"/></svg>Пешком</button><button id="fly"><svg><use href="#bird"/></svg>Полёт</button></div>
+<button id="friends" title="В гости к зверям" aria-label="В гости"><svg viewBox="0 0 32 32"><g stroke="none" fill="currentColor"><ellipse cx="6" cy="14" rx="3.6" ry="5" transform="rotate(-21 6 14)"/><ellipse cx="13" cy="7" rx="3.3" ry="4.9"/><ellipse cx="21" cy="8" rx="3.3" ry="4.9" transform="rotate(14 21 8)"/><ellipse cx="27" cy="15" rx="3.5" ry="4.9" transform="rotate(22 27 15)"/><path d="M7 24Q16 5 25 24Q27 31 19 29Q16 27 12 29Q5 31 7 24"/></g></svg><span>В гости</span></button>
 <div id="tip" class="glass"><span><b>W A S D</b> движение</span><span>Тяните для обзора</span><span id="flytip"><b>W</b> по взгляду · <b>Q E</b> высота</span><span><b>F</b> режим</span></div>
 <button id="mini" title="Карта и переходы" aria-label="Открыть карту"><canvas id="radar" width="360" height="360"></canvas></button>
 <div id="stick"><i></i></div>
 <div id="height"><button class="glass" id="up" aria-label="Вверх">↑</button><button class="glass" id="down" aria-label="Вниз">↓</button></div>
 <div id="toast" role="status"></div>
+<dialog id="album">
+ <div class="head"><h2>К кому в гости?</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <div id="portraits"></div>
+ <div class="row"><button id="music" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3ZM16 9Q19 12 16 15M19 5Q25 12 19 19"/></svg><span>Включить звук</span></button><button class="solid close">В лес</button></div>
+</dialog>
 <dialog id="atlas">
  <div class="head"><h2 id="mapTitle">Карта Леса</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
  <div class="tabs"><button id="surfaceMap">Лес</button><button id="villageMap">Деревня</button><button id="moleMap">Нора Крота</button><button id="deepMap">Пещера Гномов</button></div>
@@ -54,6 +60,8 @@
 </dialog>
 <dialog id="instructions">
  <div class="head"><h2>Как исследовать лес</h2><button class="close" aria-label="Закрыть"><svg><use href="#close"/></svg></button></div>
+ <p><strong>В гости.</strong> Нажмите на золотую лапку и выберите портрет. Заглядывайте в дома и слушайте лес. Галочкой отмечены те, к кому вы заходили через эту книжку.</p>
+ <p><a href="./hedgehog/index.html?v=07">Землянка Ежа в реалистичном лесу</a></p>
  <p><strong>Полёт и плавание.</strong> Ведите мышью с зажатой кнопкой или пальцем по экрану. Смотрите вниз и двигайтесь вперёд, чтобы нырнуть. Для всплытия посмотрите вверх и продолжайте движение.</p>
  <p><strong>Пешком.</strong> Войдите в озеро с берега. На глубине Катя поплывёт сама. На мелководье снова сможет идти. Брод находится у метки № 16.</p>
  <p><strong>На телефоне</strong> двигайте джойстик слева. Для обзора тяните пальцем по свободной части экрана. Стрелки справа позволяют подниматься и опускаться на месте.</p>
@@ -64,7 +72,7 @@
  <p><strong>Время суток.</strong> Нажмите солнце или месяц возле карты. Можно выбрать постоянное освещение или местное время.</p>
  <p><strong>Крупным планом.</strong> У № 7 понаблюдайте за бобрятами. У № 15 и 24 загляните в гнёзда. В Заячьей норе нажмите «К маме-зайчихе». В домах переходите из комнаты в комнату пешком или кнопкой с названием следующего помещения.</p>
  <p><strong>Под водой.</strong> У № 9, 11 и 17 можно сразу погрузиться. В Длинном озере выберите № 3 и «К сому», затем «К щуке». Камера следует за рыбой, пока вы не начнёте двигаться или осматриваться. Нажмите «Жизнь на дне», чтобы рассмотреть раков и моллюсков. Ищите сокровища среди камней.</p>
- <p><strong>Пещера Гномов.</strong> У № 35 можно подняться по уступам, выбрать «Показать вход» или сразу спуститься в подземелье. На карте откройте вкладку «Пещера Гномов» и выберите зал. У дверей домов можно войти в гости. Кнопка «К выходу» перенесёт к входу в скалах.</p>
+ <p><strong>Пещера Гномов.</strong> На карте Леса № 35а перенесёт вас к началу тропы, № 35б — ко входу высоко в скалах. У обеих точек можно сразу спуститься в подземелье. На карте откройте вкладку «Пещера Гномов» и выберите зал. У дверей домов можно войти в гости. Кнопка «К выходу» перенесёт к входу в скалах.</p>
  <p><strong>M</strong> — карта, <strong>R</strong> — общий вид, <strong>H</strong> — скрыть управление. Двойное касание возвращает скрытую панель.</p>
  <button class="solid close">Понятно</button>
 </dialog>

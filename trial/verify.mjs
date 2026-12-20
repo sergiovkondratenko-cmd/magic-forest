@@ -5,10 +5,18 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { Scene, PerspectiveCamera, Vector3, Raycaster, Matrix4, Box3, Color } from 'three'
 import { makeWorld, defaults, groups } from './src/world.js'
+import {site as realSite} from './src/real/site.js'
+import {sill,ringAt} from './src/squirrel-tree.js'
 import {sunlight} from './src/daylight.js'
 import { createWalker } from './src/movement.js'
 import { sites, names, layers, W, H, X0, Y0, within, shore, distance } from './src/geo.js'
 
+// In the study the door is the origin and the path follows the atlas.
+const patch=realSite()
+assert.equal(patch.ground(-.53,1.15),0)
+for(const [x,y] of layers.road[5].geometry.coordinates)
+ assert(patch.path((x-sites[2][0])*.24,(sites[2][1]-y)*.24)<-.36)
+for(let z=-41;z<46;z++)for(let x=-42;x<42;x++)assert(Number.isFinite(patch.ground(x,z)))
 // Local clock, opposite hemispheres, the same instant at different longitudes.
 assert(sunlight(new Date(2026,5,21,12)).alt>45)
 assert(sunlight(new Date(2026,5,21,0)).alt< -45)
@@ -499,10 +507,10 @@ function check(name){
   verifyPlants()
   verifyMotion()
   verifyInteriors()
-  verifySixthWalk()
+  verifySeventhWalk()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 06 / default')
+check('3D 07 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -695,10 +703,20 @@ function verifyInteriors(){
   assert(world.blocked({x:tx-18,y:ty,z},{x:tx+18,y:ty,z},.08/settings.unit),'flight through trunk')
 }
 
-function verifySixthWalk(){
+function verifySeventhWalk(){
  const player=createWalker(world),p=player.state
  const {ctx}=world,{mole,caves,views,waterlife}=ctx
  const {village,villageDoors,rabbit}=views
+ const {paths}=world.systems.plants.api
+ assert(paths.length>=75&&paths.length<=84)
+ for(const {a,b} of paths)assert(a.distanceTo(b)>0 && a.distanceTo(b)<=18)
+ const {caveView,caveSpawn}=world.systems.land.api
+ player.visit(35)
+ for(const [stop,other] of [[caveSpawn,false],[caveView,true],[caveSpawn,false]]){
+  assert(Math.hypot(p.x-stop[0],p.y-stop[1])<.01)
+  assert(p.selected===35&&p.other===other&&!p.under&&!p.flight)
+  player.otherView()
+ }
  assert.equal(villageDoors.length,layers.roof.filter(f=>+f.properties.link===4).length)
  assert.equal(village.residents.length,Math.ceil(1.7*villageDoors.length))
  assert.equal(village.facilities.length,9)
@@ -715,8 +733,33 @@ function verifySixthWalk(){
  const inspectPlan=()=>{
   const house=ctx.cabin
   assert(house.rooms.length>1)
+  if(p.cabin.site===22){
+   assert.equal(house.floors,3)
+   const s=ctx.scale(23),[tx,ty]=sites[23]
+   for(const [i,room] of house.rooms.entries()){
+    assert.equal(room.level,i+1)
+    assert.equal(room.outline.length,96)
+    for(const [x,y,z] of room.outline){
+     const [dx,dz,r]=ringAt(sill+room.y/(ctx.unit*s))
+     assert(Math.hypot((x-tx)/s-dx,(ty-y)/s-dz)<r,'hollow exceeds trunk')
+    }
+   }
+  }
+  const section=house.section
+  if([4,32,33].includes(p.cabin.site)){
+   const {x,y,half,z,scale,vertical,h,rise,thickness,pitch,front}=section
+   const base=ctx.base(x,y)
+   assert((house.view[1]-y)*front<0)
+   for(const r of house.rooms)for(const [u,v] of r.outline)
+    assert(Math.abs(x-u)<=half*scale&&Math.abs(y-v)<=z*scale,'room outside facade')
+   if(house.floors===2)for(let k=-20;k<=20;k++){
+    const u=x+k*.92*half*scale/20,v=y+scale*z*.32
+    const roof=base+(h+rise-thickness*.5*Math.hypot(1,pitch)-Math.abs(u-x)*pitch/scale)*vertical
+    assert(!house.contains(u,v,roof)&&house.contains(u,v,roof-.53*vertical),'mansard roof')
+   }
+  }
   rooms+=house.rooms.length
-  if(house.floors===2)lofts++
+  if(house.floors>=2)lofts++
   for(const [i,r] of house.rooms.entries()){
    assert.equal(house.locate(p.x,p.y,p.z),i,house.name+' room '+r.label)
    assert(house.contains(p.x,p.y,p.z))
@@ -744,7 +787,7 @@ function verifySixthWalk(){
   assert.equal(z,world.support(x,y,p)+player.eye())
   assert(!p.swim)
   player.step(.1,1,0,0,false)
-  assert(p.y>y,'blocked cabin entry '+ctx.cabin.name)
+  assert((p.y-y)*(p.cabin?.site===4?p.cabin.door.front:1)>0,'blocked cabin entry '+ctx.cabin.name)
   player.mode(true)
   for(let i=0;i<14;i++)player.step(.1,0,0,1,true)
   assert(ctx.cabin.contains(p.x,p.y,p.z),'passed through ceiling')

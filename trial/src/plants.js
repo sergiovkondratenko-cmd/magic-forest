@@ -1,3 +1,4 @@
+import {meadowPaths} from './meadow.js'
 // Botanical models are constructed once per species and detail tier. All trees have
 // real volumes; even the silhouettes at high altitude are solid meshes.
 import * as THREE from 'three';
@@ -765,5 +766,5 @@ export function buildPlants(c) {
     }
   }
   const botany=Object.fromEntries(Array.from(batches,([name,items])=>[name,items.length]));
-  return {update,botany,trunks,birdView:birds.birdView,forestNestView:birds.forestNestView,reedNestView:birds.reedNestView,birdNests:birds.nests,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
+  return {update,paths:meadowPaths(batches),botany,trunks,birdView:birds.birdView,forestNestView:birds.forestNestView,reedNestView:birds.reedNestView,birdNests:birds.nests,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
 }

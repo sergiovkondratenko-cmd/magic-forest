@@ -115,6 +115,12 @@ export function initAtlas(player,go,world,enter){
   const locations=layer==='surface'?Object.entries(names).map(([id,name])=>[+id,name,surface(...sites[id])]):
    layer==='village'?world.ctx.views.villageDoors.map(({name,id,tx,ty,front})=>[id,name,village(tx,ty+front*12)]):
    (layer==='deep'?world.ctx.caves:world.ctx.mole).rooms.map(({x,y,name},i)=>[i+1,name,project(x,y)])
+  if(layer==='surface'){
+   const {caveSpawn,caveView}=world.systems.land.api
+   locations.splice(locations.findIndex(([id])=>id===35),1,
+    ['35а',names[35]+' · начало тропы',surface(...caveSpawn)],
+    ['35б',names[35]+' · вход',surface(...caveView)])
+  }
   for(const [id,name,[x,y]] of locations){
    const btn=document.createElement('button'),marker=document.createElement('button'),tag=document.createElement('b')
    tag.textContent=String(id).padStart(2,'0');btn.append(tag,name)
@@ -143,14 +149,15 @@ export function initAtlas(player,go,world,enter){
   const here=inMole?'mole':under||cabin?.site===35?'deep':cabin?.site===4?'village':'surface'
   const network=here==='deep'?world.ctx.caves:inMole?world.ctx.mole:null
   const location=network?.rooms.findIndex(o=>Math.hypot(o.x-x,o.y-y)<o.r+1)
-  const current=network?location+1:here==='village'?cabin.door.id:player.place()
-  $('location').textContent=cabin?world.ctx.cabin.rooms[world.ctx.cabin.locate(x,y,player.state.z)].label+' · '+world.ctx.cabin.name:network?(network.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
+  let current=network?location+1:here==='village'?cabin.door.id:player.place()
+  if(here==='surface'&&current===35){const {caveSpawn:a,caveView:b}=world.systems.land.api;current=Math.hypot(x-b[0],y-b[1])<Math.hypot(x-a[0],y-a[1])?'35б':'35а'}
+  $('location').textContent=current==='35б'?'Пещера Гномов · вход':current==='35а'?'Пещера Гномов · начало тропы':cabin?world.ctx.cabin.rooms[world.ctx.cabin.locate(x,y,player.state.z)].label+' · '+world.ctx.cabin.name:network?(network.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
   const [px,py]=projection[here](x,y)
   if($('atlas').open){
    panel.drawImage(drawings[layer],0,0)
    if(layer===here)marker(panel,px,py,43)
    else if(layer==='surface'&&here==='village'||layer==='village'&&here==='surface')marker(panel,...projection[layer](x,y),43)
-   for(const b of $('spots').children)b.classList.toggle('selected',layer===here&&+b.textContent===current)
+   for(const b of $('spots').children)b.classList.toggle('selected',layer===here&&b.textContent===String(current))
    separate([...$('spots').children])
   }
   const key=[Math.round(x),Math.round(y),Math.round(yaw*100),flight,here,rabbit].join()
