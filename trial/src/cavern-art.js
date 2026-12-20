@@ -1,3 +1,4 @@
+import {slatePhoto} from './photos.js'
 import * as T from 'three'
 
 // Coordinates on this side of the renderer use the atlas axes (X, Y, up).
@@ -21,15 +22,18 @@ export function cavernArt(group,random){
   const pick=list=>list[floor(random()*list.length)]
   const cells=new Map(),colors=new Map(),lights=[],glows=[]
   const key=(x,y)=>floor(x/100)+48*floor(y/100)
+  let actor=null
   function tri(a,b,c,tint,kind=stone){
     const k=key(a[0],a[1])
-    if(!cells.has(k))cells.set(k,{points:[],albedo:[],kinds:[]})
-    const {points,albedo,kinds}=cells.get(k)
+    if(!cells.has(k))cells.set(k,{points:[],albedo:[],kinds:[],motion:[]})
+    const {points,albedo,kinds,motion}=cells.get(k)
     if(!colors.has(tint))colors.set(tint,new T.Color(tint))
     const {r,g,b:blue}=colors.get(tint)
     for(const p of [a,b,c]){
       points.push(p[0],p[2],-p[1])
       albedo.push(r,g,blue);kinds.push(kind)
+      if(actor)motion.push(p[0]-actor[0],p[2]-actor[2],actor[1]-p[1],actor[0]+actor[1])
+      else motion.push(0,0,0,0)
     }
   }
   function quad(a,b,c,d,tint,kind=stone){tri(a,b,c,tint,kind);tri(c,d,a,tint,kind)}
@@ -112,6 +116,7 @@ export function cavernArt(group,random){
     pole(up(p,1),plus(p,R(-.4,.4),R(-.5,.5),-h),h*.19,0,pick(slate),stone)
   }
   function dwarf(p,a,index){
+    actor=p
     // Soft conical hats, leather belts and bright, bulbous noses echo p. 18.
     const f=frame(p,a+PI),cloth=pick(['#326e68','#596992','#517553','#a85135','#894847'])
     const hat=pick(['#ab2523','#b74223','#ab4537','#bd272b']),beard=index?'#cac2b0':'#f6ecdc'
@@ -146,6 +151,7 @@ export function cavernArt(group,random){
       for(const z of [.48,1.36])pole(f(1.42,-.4,z),f(1.42,-.4,z+.12),.41,.41,metal,iron)
       light(f(1.42,-.4,1.23),.57,false,2.8)
     }
+    actor=null
   }
   function home(p,a,inset,i){
     const f=frame(p,a),front=inset?-1.05:-4.35
@@ -330,9 +336,9 @@ export function cavernArt(group,random){
   function finish(){
     const clock={value:0}
     const solid=new T.ShaderMaterial({
-      side:T.DoubleSide,uniforms:{clock},
+      side:T.DoubleSide,uniforms:{clock,wall:{value:slatePhoto}},
       vertexShader:`
-        attribute vec3 ore;
+        uniform float clock; attribute vec4 motion; attribute vec3 ore;
         attribute float kind;
         attribute vec2 radiance;
         varying vec3 pos,base;
@@ -340,10 +346,20 @@ export function cavernArt(group,random){
         varying float surface;
         void main(){
           pos=position;base=ore;surface=kind;spill=radiance;
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          if(motion.w>0.){
+            float t=clock*1.83+motion.w;
+            float head=smoothstep(2.75,3.6,motion.y);
+            float turn=.4*sin(t*.51)*head;
+            pos.xz+=(mat2(cos(turn),sin(turn),-sin(turn),cos(turn))-mat2(1.))*motion.xz;
+            float arm=smoothstep(1.12,1.4,length(motion.xz))*(1.-smoothstep(2.2,3.1,motion.y));
+            pos.y+=sin(t)*.068*smoothstep(1.,3.,motion.y)+arm*(.24+.24*sin(1.8*t));
+            pos.x+=.025*motion.y*cos(t*.65);
+            pos.z+=.04*motion.y*sin(t*.54);
+          }
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
         }`,
       fragmentShader:`
-        uniform float clock;
+        uniform float clock; uniform sampler2D wall;
         varying vec3 pos,base;
         varying vec2 spill;
         varying float surface;
@@ -369,6 +385,8 @@ export function cavernArt(group,random){
           light+=(vec3(1.48,.78,.31)*spill.x*firelight + vec3(.21,.67,1.04)*spill.y)*(.55+.56*bounce);
           vec3 col=base*light;
           if(surface<.5){
+            vec2 veinUV=abs(n.y)>.69?pos.xz:vec2(abs(n.x)>abs(n.z)?pos.z:pos.x,pos.y);
+            col*=.46+texture2D(wall,veinUV/14.).rgb*2.15;
             float coarse=noise(p*.41);
             float band=sin(pos.y*2.7+pos.x*.41+pos.z*.27+coarse*4.);
             float grit=noise(p*4.4);
@@ -396,10 +414,11 @@ export function cavernArt(group,random){
         }`
     })
     const visible=[]
-    for(const [id,{points,albedo,kinds}] of cells){
+    for(const [id,{points,albedo,kinds,motion}] of cells){
       const geometry=new T.BufferGeometry()
       const xyz=new T.Float32BufferAttribute(points,3)
       geometry.setAttribute('position',xyz)
+      geometry.setAttribute('motion',new T.Float32BufferAttribute(motion,4))
       geometry.setAttribute('ore',new T.Float32BufferAttribute(albedo,3))
       geometry.setAttribute('kind',new T.BufferAttribute(Uint8Array.from(kinds),1))
       geometry.computeBoundingBox()

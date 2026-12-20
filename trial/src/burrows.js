@@ -2,6 +2,8 @@
 // timber door under a living arch of roots, a bare step and a grass fringe.
 // Coordinates local to each dwelling use +Z towards the viewer (map south).
 import * as T from 'three'
+import {denGrain} from './den-grain.js'
+import {buildHedgehog,buildKits,buildMoleAnimal} from './den-animals.js'
 import {buildRabbitHome} from "./rabbit-home.js"
 
 const {PI,cos,sin,pow,hypot,min,max,sqrt,abs}=Math, tau=2*PI
@@ -12,7 +14,7 @@ const color=hex=>new T.Color(hex)
 const along=(a,b,t)=>a.map((v,k)=>mix(v,b[k],t))
 
 // One indexed surface per burrow and a separate pass for flexible foliage.
-function patch(c,name,x,y,h,foliage=false){
+function patch(c,name,x,y,h,foliage=false,finishSurface=denGrain()){
   const pts=[],tint=[],indices=[]
   function point(v,col,luma=1){
     pts.push(...v)
@@ -32,7 +34,7 @@ function patch(c,name,x,y,h,foliage=false){
     g.setAttribute('color',new T.Float32BufferAttribute(tint,3))
     g.setIndex(indices)
     g.computeVertexNormals()
-    const mesh=new T.Mesh(g,new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}))
+    const mesh=new T.Mesh(g,finishSurface(new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true})))
     mesh.position.set(x,h,-y)
     mesh.name=name
     mesh.userData.foliage=foliage
@@ -56,6 +58,7 @@ function leaf(p,a,b,width,angle,tone,bend,shade){
 
 export function buildBurrows(c,views,draw){
   const {add,box,locate,stick,taper,post,aim}=draw
+  const actors=[]
   const rand=c.rng(44290),R=(a,b)=>mix(a,b,rand())
   const pick=a=>a[Math.floor(rand()*a.length)]
   const pebble=new T.SphereGeometry(1,14,10)
@@ -169,32 +172,93 @@ export function buildBurrows(c,views,draw){
       const t=shell(.54,q+.23)
       branch('#825224',crotch,t,.32*s)
     }
-    for(const side of [-1,1])for(let j=0;j<5;j++){
-      const u=a-x+side*(3.5*ds+j*1.63*s)
-      const z=span-1.5*s-j*.53
-      const fork=[u,3.9*ds+R(-.35,.68),z+.8*s]
-      branch(pick(timber),fork,[u+side*2*s,8.8*ds,z-2],.23*s)
-      for(let k=0;k<2;k++){
-        const knee=[u+side*R(.2,1.6)*s,1.46*ds,z+(1+k)*s]
-        const foot=[knee[0]+R(-.64,1.1)*s,-1,knee[2]+R(.41,2.2)*s]
-        branch(pick(timber),knee,fork,.18*s)
-        branch(pick(timber),knee,foot,.13*s)
-      }
+    // An unbroken bank encloses the dwelling, with the shrub rooted in a
+    // crown of humus above it. Flatten just the small face carrying the door.
+    const earth=patch(c,'Землянка Ежа / земляной холм',a,b,base)
+    const loam=['#6e4929','#775235','#62422a','#875531'].map(color)
+    const sod=['#608033','#718237','#566c29','#5d782d'].map(color)
+    const mound=(q,t)=>{
+      const profile=sin(t*PI*.5)
+      const w=(1+.045*sin(7*q+t*2)+.024*cos(q*13)+.018*sin(21*q))*cos(t*PI*.5)
+      const u=(12.2*ds+2.3*s)*w*sin(q)
+      const z=min(.23*ds+.24*max(0,abs(u)-1.7*ds),
+        -span*.65+(span*.65+5.35*ds)*w*cos(q))
+      const top=9.85*ds+.55*s*cos(3*q)*w
+      const floor=c.base(a+u,b-z)-base
+      return [u,mix(floor-1.35,top,profile),z]
     }
-    const earth=patch(c,'Землянка Ежа / откос',a,b,base)
     let ring
-    for(let j=0;j<=15;j++){
-      const t=j/15
-      const band=Array.from({length:64},(_,i)=>{
-        const q=tau*i/64,w=1+.037*sin(7*q+t*2)+.014*cos(q*13)
-        const u=8.9*(1-.42*t)*w*sin(q)
-        const z=min(.33+.25*max(0,abs(u)-1.89),-3.4+7.1*(1-.39*t)*w*cos(q))
-        return earth.point([u*ds,(-1+8*t)*ds,z*ds],pick([color('#5b4120'),color('#6a4c24'),color('#7b5c2c')]),.7+.68*t)
+    for(let j=0;j<=36;j++){
+      const t=j/36
+      const band=Array.from({length:92},(_,i)=>{
+        const q=tau*i/92
+        const cover=(cos(q)>.94?.52:.32)+.054*sin(5*q)+.027*sin(14*q)
+        return earth.point(mound(q,t),pick(t>cover?sod:loam),(.49+.76*t)*R(.76,1.17))
       })
       if(ring)earth.band(ring,band)
       ring=band
     }
     earth.finish()
+    for(let i=0;i<470;i++){
+      const q=i*2.39996,t=R(cos(q)>.94?.52:.29,.82)
+      const [u,e,v]=mound(q,t)
+      const A=[a+u-x,base-h+e,span+v]
+      const k=R(.38,.91)*ds
+      leaf(foliage,A,[A[0]+k*sin(q),A[1]-.44*k,A[2]+k*cos(q)],k*.23,q,pick(sod),.36*k,R(.62,1.11))
+    }
+    c.block(a,b+span*.45,9.24*ds)
+    // Thin roots run through the visible cut at the front of the bank.
+    // A fringe of low shoots breaks the exposed line of soil at the step.
+    for(const side of [-1,1])for(let j=0;j<9;j++){
+      const u=side*(2.49*ds+j*1.18*s),v=.25*ds+.26*max(0,abs(u)-1.8*ds)
+      const z=span+v,k=j/8
+      const stem=[a-x+u,base-h+(6.4-2.72*k)*ds,z-.22*ds]
+      const bend=[stem[0]+side*.46*ds,base-h+(4.1-2.11*k)*ds,z+.21*ds]
+      const knee=[bend[0]+side*.74*s,base-h+(.96-.59*k)*ds,z+.28*ds]
+      const foot=[knee[0]+.51*side*s,c.base(knee[0]+x,y-z)-h-1.02,z+1.45*s]
+      branch(pick(timber),stem,bend,.19*s)
+      branch(pick(timber),bend,knee,.136*s)
+      branch(pick(timber),knee,foot,.093*s)
+      for(let i=0;i<38;i++){
+        const l=R(.54,1.26)*ds,d=R(-1,1)
+        const A=[stem[0]+d*s,stem[1]+R(-.83,.45)*s,stem[2]+R(.05,.34)*s]
+        leaf(foliage,A,[A[0]+d*l,A[1]-R(.91,1.86)*l,A[2]+l],.36*l,d,pick(leafTones),.17*l,R(.66,1.12))
+        const C=[knee[0]+d*s,foot[1]+.86,foot[2]+d*.66]
+        leaf(foliage,C,[C[0]+d*.34*l,C[1]+R(.37,1.27)*l,C[2]+.52*l],.133*l,d,pick(sod),.282*l,R(.76,1.19))
+      }
+    }
+    // Pairs and triplets in split green involucres, along the lower sprays
+    // of the hazel. Tiny fruits share the leaf batch and stay out of the BVH.
+    function nuts(A,B,i){
+      branch('#775532',A,B,.047*s)
+      for(let j=0;j<(i%2?3:2);j++){
+        const alpha=2.2*j+i,u=B[0]+.274*s*cos(alpha),v=B[2]+.274*s*sin(alpha)
+        const r=R(.196,.265)*s
+        const shell=color(pick(['#bc7434','#a26224','#bb8142'])),cup=color('#84832f'),tip=color('#cda363')
+        let rim
+        for(const [d,w,tone] of [[-.12,.01,cup],[.24,.94,cup],[.81,1.07,cup],[1.1,1.01,shell],[1.89,.78,shell],[2.15,.46,tip],[2.23,.008,tip]]){
+          const row=Array.from({length:7},(_,k)=>{
+            const a=tau*k/7
+            return foliage.point([u+w*r*sin(a),B[1]-d*r,v+w*r*cos(a)],tone,1.16-d*.141)
+          })
+          if(rim)foliage.band(row,rim)
+          rim=row
+        }
+        for(let k=0;k<3;k++){
+          const a=alpha+tau*k/3
+          leaf(foliage,B,[u+r*1.42*sin(a),B[1]-1.18*r,v+r*1.42*cos(a)],.62*r,a,pick(sod),.2*r,1.29)
+        }
+      }
+    }
+    for(let i=0;i<38;i++){
+      const q=tau*i/38+.04*sin(i*7)
+      const t=R(.52,.99),A=shell(t,q)
+      nuts(A,[A[0]+1.75*s*sin(q),A[1]-1.73*s,A[2]+1.75*s*cos(q)],i)
+    }
+    for(const u of [-8.5,-5.55,-3.58,3.13,5.86,10.18]){
+      const A=[a-x+u*s,base-h+(8.26-.29*abs(u))*ds,span+1.44*s]
+      nuts(A,[A[0]+.35*s,A[1]-2.12*s,A[2]+1.25*s],u)
+    }
     locate(a,b,base,ds)
     wicket(.5,3.82,4.63)
     for(let i=0;i<34;i++){
@@ -209,70 +273,11 @@ export function buildBurrows(c,views,draw){
     c.shadow(x,y,19*s,span*1.19)
     c.shadow(a,b,8.6*ds)
     const hx=a+5.18*ds,hy=b-6.54*ds
-    locate(hx,hy,c.base(hx,hy),ds,-1.01)
-    hedgehog()
+    actors.push(buildHedgehog(c,hx,hy,c.base(hx,hy),ds))
     c.block(hx,hy,.99*ds)
     c.shadow(hx,hy,1.85*ds)
     aim(1,a-4.5*s,b-33*s,a,b+10,base+8.6*s)
-    aim(2,a+2.9*ds,b-15.2*ds,a+1.5*ds,b,base+2.8*ds)
-  }
-
-  // Fur changes from a dark mantle to a lighter belly. Slender tapered
-  // quills stand out along the hedgehog's silhouette and point backwards.
-  function eye(x,y,z,r){
-    round('#251910',x,y,z,r,r*1.14,r)
-    round('#ffefd2',x-r*.14,y+r*.38,z+r*.86,r*.31,r*.32,r*.27)
-  }
-  function hedgehog(){
-    round('#624124',0,1.62,-.16,.95,1.43,.93,[-.06,0,0])
-    round('#a17040',0,1.37,.32,.79,1.22,.81)
-    round('#b6834b',0,2.58,.41,.74,.69,.82)
-    const quill=new T.ConeGeometry(1,1,4)
-    for(let j=0;j<264;j++){
-      const a=2.39996*j,t=(j+.5)/264,v=2*t-1,r=sqrt(1-v*v)
-      const u=sin(a)*r,w=cos(a)*r
-      if(w>.15&&v<.81)continue
-      const start=[.88*u,1.67+1.42*v,-.14+.91*w]
-      const end=[u*1.16,1.48+1.68*v,-.41+w*1.21]
-      const delta=new T.Vector3(...end).sub(new T.Vector3(...start))
-      const mid=along(start,end,.48)
-      const rotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.clone().normalize())
-      add(quill,pick(['#5c361c','#684022','#734721','#7e5935','#5a3924']),...mid,.104,delta.length(),.11,rotation)
-    }
-    for(const side of [-1,1]){
-      round('#775032',.67*side,2.68,.44,.25,.27,.17,[0,.41*side,0])
-      round('#b27956',.70*side,2.7,.51,.16,.18,.14,[0,.41*side,0])
-      eye(.477*side,2.66,1,.092)
-      round('#946036',.70*side,1.48,.76,.197,.51,.23,[-.45,0,.31*side])
-      round('#684831',.50*side,.11,.48,.193,.136,.416)
-    }
-    branch('#bf8e55',[0,2.41,.85],[0,2.36,1.45],.388)
-    round('#c18e56',0,2.37,1.39,.243,.203,.32)
-    round('#30241d',0,2.42,1.662,.147,.128,.131)
-    round('#c6b29f',-.052,2.463,1.765,.04,.03,.033)
-  }
-  function rabbit(fur,leaping,tilt){
-    const body=[leaping?1.07:1.31,leaping?.42:.1]
-    round(fur,0,...body,.87,1.23,.95,[leaping?.96:.19,0,0])
-    round('#f0d49e',0,1.38,.55,.669,1.12,.65,[leaping?.85:.31,0,0])
-    round('#fff0ca',0,.82,leaping?-.96:-.88,.412,.388,.39)
-    const h=leaping?1.89:2.59,z=leaping?1.14:.68
-    round(fur,0,h,z,.854,.852,.848)
-    for(const side of [-1,1]){
-      const q=side*.53
-      round(fur,q,.868,-.24,.56,.74,.72,[0,0,side*.255])
-      round(fur,q,leaping?.55:.15,leaping?-.77:.38,.31,.194,.73,[leaping?.34:0,side*.17,0])
-      round(fur,q,1.48,leaping?1.17:1.06,.256,.268,.536,[leaping?.19:.2+tilt*.8,-side*.26,0])
-      const slope=tilt+side*.12+(leaping?.74:0), roll=side*.29
-      const y=h+.53+.73*cos(slope),v=z-.13-.72*sin(slope)
-      round(fur,q,y,v,.331,1.21,.236,[-slope,0,-roll])
-      round('#dd9e7d',q,y,v+.142,.193,.947,.115,[-slope,0,-roll])
-      eye(q,h+.046,z+.647,.126)
-      round('#f9dda5',.19*side,h-.176,z+.73,.296,.226,.27)
-      for(let j=-1;j<=1;j++)
-        branch('#ab825a',[.338*side,h-.15+j*.04,z+.87],[.804*side,h-.2+j*.185,z+1.05],.011)
-    }
-    round('#78513a',0,h-.087,z+.983,.128,.077,.091)
+    aim(2,a+3.2*ds,b-15.9*ds,a+1.5*ds,b,base+2.57*ds)
   }
 
   // Pages 3 and 4. Flaring roots, recessed doorway and grain on the cut.
@@ -286,7 +291,7 @@ export function buildBurrows(c,views,draw){
     locate(x,y,h,s)
     // A central cylinder of heartwood closes the stump below its cut face.
     add(post,'#77442a',0,2.02,0,6.14,7.72,6.14)
-    const bark=patch(c,'Старый пень / кора и годовые кольца',x,y,h)
+    const bark=patch(c,'Старый пень / кора и годовые кольца',x,y,h,false,denGrain('bark'))
     const n=168
     const grain=Array.from({length:n},(_,j)=>{
       const t=j*tau/n
@@ -348,16 +353,15 @@ export function buildBurrows(c,views,draw){
     // The two pairs and the youngster playing in the background on p. 3.
     // Vary ear pitch, stance and fur colour while keeping the route open.
     const family=[
-      [-8.2,12,.79,1.04,'#c59d65',false,.10],
-      [-4.4,13.18,.61,-.93,'#ebc789',false,.39],
-      [5.7,13.42,.73,-1.12,'#dbac67',false,.17],
-      [11.13,7.35,.62,-1.18,'#b88c5c',true,.36],
-      [-12.55,3,.52,1.22,'#d9ae6f',true,.28]
+      [-8.2,12,.79,1.04,'#c59d65',.10],
+      [-4.4,13.18,.61,-.93,'#ebc789',.39],
+      [5.7,13.42,.73,-1.12,'#dbac67',.17],
+      [11.13,7.35,.62,-1.18,'#b88c5c',.36],
+      [-12.55,3,.52,1.22,'#d9ae6f',.28]
     ]
-    for(const [dx,dz,size,angle,tone,jump,q] of family){
+    actors.push(buildKits(c,c.group,x,y,h,s,family))
+    for(const [dx,dz,size] of family){
       const a=x+dx*s,b=y-dz*s
-      locate(a,b,c.base(a,b),size*s,angle)
-      rabbit(tone,jump,q)
       c.shadow(a,b,1.78*size*s)
       c.block(a,b,1.04*size*s)
     }
@@ -430,27 +434,10 @@ export function buildBurrows(c,views,draw){
       branch('#65431c',get(.09),knee,R(.15,.27))
       branch('#704820',knee,get(.67),R(.13,.22))
     }
-    locate(x-.7*s,y+.28*s,h+5.05*s,s,.93)
-    const fur='#42372d',shine='#594936'
-    round(fur,0,1.23,0,1.39,1.56,1.24,[-.15,0,0])
-    round(shine,0,2.44,.16,1.12,1.35,1.12,[.4,0,0])
-    round('#4f4134',0,3.25,.75,1.03,.91,1.11,[-.33,0,0])
-    round('#a96842',0,3.49,1.56,.57,.47,.92,[-.51,0,0])
-    round('#d08759',0,3.81,2.13,.32,.28,.37,[-.62,0,0])
-    round('#643520',0,3.99,2.39,.155,.14,.136)
-    for(const sign of [-1,1]){
-      eye(.75*sign,3.54,1.39,.129)
-      round(fur,1.08*sign,1.98,.64,.39,.46,.89,[.33,.31*-sign,-.25*sign])
-      round('#b87c50',.87*sign,1.67,1.27,.36,.244,.38,[.38,.51*-sign,0])
-      round('#76513b',.84*sign,.16,.74,.35,.16,.54)
-      for(let j=-2;j<=2;j++){
-        const f=sign*(.83+j*.123)
-        branch('#d7a775',[f,1.61,1.45],[f-.072*sign,1.39,1.76-.04*abs(j)],.061)
-        branch('#c39566',[f,.15,1.03],[f,.08,1.42-.04*abs(j)],.066)
-      }
-    }
+    actors.push(buildMoleAnimal(c,x,y,h+5.08*s,s))
     c.shadow(x,y,8*s,7*s);c.block(x,y,5.64*s)
     aim(27,x+6*s,y-17*s,x,y,h+4.32*s)
   }
+  c.group.userData.updateDens=(camera,t)=>{for(const pose of actors)pose(camera,t)}
   if(c.rabbitGroup)Object.defineProperty(views,'rabbit',{value:buildRabbitHome(c)})
 }

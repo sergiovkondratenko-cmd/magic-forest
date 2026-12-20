@@ -1,0 +1,7 @@
+Grass and cliff albedo, CC0 1.0 Universal by ambientCG
+https://ambientcg.com/view?id=Ground037
+https://ambientcg.com/view?id=Rock023
+https://creativecommons.org/publicdomain/zero/1.0/
+Texture source and licence record
+https://github.com/TokisanGames/Terrain3D/tree/ea9067bfcecf8f91d2db0cf96697b4ff7010f5a7/project/demo/assets/textures
+The source RGBA tiles have been converted to JPEG without the height channel for the self-contained HTML.

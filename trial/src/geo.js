@@ -157,6 +157,15 @@ export function ground(unit=metresPerUnit){
    z+=(2.5-z)*weight
    if(y>898&&y<1015&&x>844&&x<1050)z=approach(x,y,z)
   }
+  // Reserve a flat timber footing on the mountain side of Long Lake.
+  // The closest inlet lies only 15.49 units from the fence. Taper the
+  // cliff below the crest, rather than applying shore erosion to its top.
+  // Five units of extra lip keep the ground triangles level under the logs.
+  if(y>874&&y<1094&&x>494&&x<944){
+   const inset=inside(x,y,village)?0:distance(x,y,village)
+   const apron=(1-smooth((inset-5)/16))*smooth(d/10)
+   z+=(2.5+layers.village[0].properties.rise-z)*apron
+  }
   // Keep the dry forest above the water plane even in low swales.
   return Math.max(z,.14*smooth(d/12))
  }

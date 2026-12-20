@@ -46,7 +46,7 @@ export function buildUnderground(c,land){
     [13,14],[13,17],[14,18],[15,16],[15,19],[15,23],[16,17],[16,20],
     [17,18],[17,20],[18,21],[19,20],[20,21],[21,22]
   ]
-  const mouths=rooms.map(()=>[]), routes=[], views={}
+  const mouths=rooms.map(()=>[]), routes=[], views={},doors=[]
   const art=cavernArt(c.group,c.rng(7141))
   const {quad,tri}=art
 
@@ -106,12 +106,18 @@ export function buildUnderground(c,land){
     const d=from<0?0:sqrt(rooms[from].r**2-r*r),e=sqrt(rooms[to].r**2-r*r)
     const u=[a[0]+dx*d,a[1]+dy*d,a[2]],v=[b[0]-dx*e,b[1]-dy*e,b[2]]
     const length=hypot(v[0]-u[0],v[1]-u[1])
-    const steps=Math.ceil(length/6.6)
+    const steps=Math.max(9,Math.ceil(length/4.3))
     const line=[]
-    const kink=min(length*.16,19)*R(.66,1)*(k%2?1:-1)
+    const kink=min(length*.29,28)*R(.88,1)*(k%2?1:-1)
     const phase=R(0,tau)
     for(let i=0;i<=steps;i++){
-      const t=i/steps,offset=kink*sin(t*PI)**2*(.77+.41*sin(t*tau+phase))
+      const t=i/steps,wave=sin(PI*t)
+      // Reverse curvature in longer galleries and ease both joins to a
+      // radial tangent, keeping the existing arches and walk mesh aligned.
+      const bend=length<55?.79+.18*sin(t*tau+phase):
+        length<94?.51+.74*cos(PI*t)+.19*sin(t*tau+phase):
+        .29+.89*sin(t*tau+.46*sin(phase))+.19*cos(3*PI*t)
+      const offset=kink*wave*wave*bend
       const p=between(u,v,t)
       line.push([p[0]-offset*dy,p[1]+offset*dx,p[2]])
     }
@@ -121,7 +127,9 @@ export function buildUnderground(c,land){
       const [x,y,z]=line[i],edge=i===0||i===steps
       const prev=line[max(0,i-1)],next=line[min(i+1,steps)]
       const turn=edge?angle:atan2(next[1]-prev[1],next[0]-prev[0])
-      const across=(q,w)=>[x-q*sin(turn),y+q*cos(turn),z+w]
+      // Blend the normal in tight corners to avoid folding the inner wall.
+      const tangent=angle+Math.atan2(sin(turn-angle),cos(turn-angle))*min(.94,length/102)
+      const across=(q,w)=>[x-q*sin(tangent),y+q*cos(tangent),z+w]
       const row=[]
       if(i===0&&from<0&&portal)row.push(...portal)
       else for(let j=0;j<=section;j++){
@@ -227,6 +235,8 @@ export function buildUnderground(c,land){
       if((type==='town'||type==='nook')&&width>=16){
         const inset=type==='nook'
         art.home(at(inset?3:7),a,inset,i)
+        const [tx,ty]=at(inset?4.1:11.4),[dx,dy]=at(inset?13:18)
+        doors.push({name:(inset?'Жилая ниша':'Дом рудокопа')+' · '+(i+1),hall:name,x:dx,y:dy,tx,ty,z,id:doors.length+1})
         block(...at(inset?3:7).slice(0,2),7.95)
       }else if(type==='mine'&&focal){
         art.shaft(at(10),a)
@@ -259,5 +269,21 @@ export function buildUnderground(c,land){
       views[name]=[x0,y0,u,v,type==='town'?.07:-.06,0]
     }
   }
-  return {walk,contains,views,rooms,routes,shafts,entry,update:art.finish()}
+  // A resident can stand on the shortest line to a doorway. Keep a
+  // guaranteed, unobstructed landing just off that line for the return.
+  for(const door of doors){
+    const {x,y,tx,ty}=door
+    const a=atan2(y-ty,x-tx)
+    let found=false
+    for(const d of [6.9,8.8,10]) {
+      for(const angle of [0,.34,-.34,.61,-.61]){
+        const u=tx+cos(a+angle)*d,v=ty+sin(a+angle)*d
+        if(walk(u,v)===null)continue
+        door.x=u;door.y=v;found=true;break
+      }
+      if(found)break
+    }
+    if(!found)throw Error('Нет подхода к двери '+door.name)
+  }
+  return {walk,contains,views,rooms,routes,doors,shafts,entry,update:art.finish()}
 }

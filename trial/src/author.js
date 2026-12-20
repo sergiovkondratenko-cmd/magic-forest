@@ -42,7 +42,7 @@ function circle(r){
 }
 point(19,X,Y);point(20,X,Y)
 set('hill',20,circle(R),{axis_x:X,axis_y:Y,radius:R,height:H})
-set('cavity',20,circle(189),{radius:189,apex_z:207})
+set('cavity',20,circle(180),{radius:180,apex_z:198})
 set('skylight',20,circle(6),{radius:6,base_z:190,top_z:H})
 set('fissure',20,[[X,Y],[X,Y-R]],{width:1.5,top_z:H})
 set('entry',20,[X,Y-R],{width_m:1.35,height_m:1.75})

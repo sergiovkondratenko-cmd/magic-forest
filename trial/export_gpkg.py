@@ -35,7 +35,7 @@ ds.SetMetadata(metadata)
 
 def feature_geometry(f):
     geom=ogr.CreateGeometryFromJson(json.dumps(f['geometry']))
-    assert geom.IsValid() and geom.IsSimple()
+    assert geom.IsValid() and geom.IsSimple(), (f['properties']['layer'],f['properties']['link'],f['properties'].get('tunnel_no'))
     return geom
 
 for name,items in groups.items():
@@ -63,7 +63,7 @@ for key,value in metadata.items():
 for name,items in groups.items():
     layer=ds.GetLayerByName(name)
     assert layer.GetFeatureCount()==len(items)
-    if name in ('cave_hall','cave_tunnel','interior_route','approach','stream_axis'):
+    if name in ('mole_room','mole_tunnel','door','village_work','villager','mole_exit','molehill','hermitage','rabbit_floor','cave_hall','cave_tunnel','interior_route','approach','stream_axis'):
         assert ogr.GT_HasZ(layer.GetGeomType()),name
     assert math.isclose(layer.GetSpatialRef().GetLinearUnits(),model['metres_per_unit'])
     for record,original in zip(layer,items):

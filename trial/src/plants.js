@@ -1,7 +1,9 @@
 // Botanical models are constructed once per species and detail tier. All trees have
 // real volumes; even the silhouettes at high altitude are solid meshes.
 import * as THREE from 'three';
+import {buildBirds} from './birds.js';
 import {woodlandMaterial} from './foliage.js';
+import {arbor,orchardTypes,speciesList} from './arbor.js';
 
 const tau = Math.PI * 2;
 const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
@@ -10,8 +12,8 @@ const col = (c,k=1) => new THREE.Color(c).multiplyScalar(k);
 
 function specimen(species, tier, rng) {
   const P=[], C=[], N=[],G=[];
-  const tree=['oak','lime','apple','pear','fir'].includes(species);
-  const textured=tree||['bush','berry','snag','stump'].includes(species);
+  if(speciesList.includes(species)||['bush','berry'].includes(species))return arbor(species,tier,rng);
+  const textured=['snag','stump'].includes(species);
   const near=tier===0, mid=tier===1, far=tier===2;
   const R = (a,b)=> a+(b-a)*rng();
   const tri = (a,b,c,tone,lum=1,tag=0,center=null,uv=null) => {
@@ -98,115 +100,8 @@ function specimen(species, tier, rng) {
     const a=mid.clone().add(side),b=mid.clone().sub(side);
     tri(p,a,tip,c); tri(p,tip,b,c,.79);
   }
-  const bark=species==='lime'?'#95785a':'#775945';
-  if (['oak','lime','apple','pear'].includes(species)) {
-    const fruit=species==='apple'||species==='pear';
-    const colors={oak:['#305a38','#466e35','#658945','#87a845'],lime:['#536c31','#6e8c3f','#89a544','#a8b951'],apple:['#446832','#56802b','#699338','#87a238'],pear:['#4f7729','#668d31','#82a43d','#98ae4d']}[species];
-    const crown=fruit?13:18, shoulder=fruit?9:19;
-    const fork=V(-1,shoulder,.4);
-    const top=V(1,shoulder+crown,0);
-    if(far){
-      limb(V(0,-3),V(.2,shoulder+crown*.75),1.85,1,bark,4);
-      lobe(top,crown*.95,crown*.99,crown*.93,colors[2],8,.18);
-      for(let k=0;k<3;k++){
-        let side=top.clone().add(radial(crown*.66,-crown*R(.08,.37),k*2.09))
-        lobe(side,crown*.53,crown*.58,crown*.52,colors[k%2+1],5,.15);
-      }
-      return done();
-    }
-    limb(V(0,-3),fork,fruit?1.35:2.1,fruit?.85:1.48,bark,near?10:6);
-    limb(fork,top,fruit?.94:1.58,.51,bark);
-    if(near) for(let i=0;i<6;i++){
-      const a=i*2.4;
-      limb(V(0,3.8,0),radial(fruit?3:6,-.5,a),1.03,.45,'#73472f',5);
-    }
-    for(let i=0;i<6;i++){
-      const a=i*2.4;
-      const tip=radial(crown*R(.54,.77),shoulder+crown*R(.42,.95),a);
-      if(near) {
-        const elbow=tip.clone().multiplyScalar(.56);
-        elbow.y=shoulder+1.65;
-        limb(fork,elbow,1,.62,bark);
-        limb(elbow,tip,.66,.32,bark,5);
-      } else limb(fork,tip,1.1,0,bark,4);
-      lobe(tip,crown*.52,crown*.52,crown*.54,colors[1+i%2],near?9:5,.2);
-      if (near) for(let j=0;j<5;j++){
-        const p=tip.clone().add(radial(crown*.36,R(-.21,.31)*crown,j*2.4));
-        lobe(p,crown*.27,crown*.26,crown*.28,colors[j%4],6,.17);
-        for(let k=0;k<3;k++){
-          const b=rng()*tau;
-          const spray=p.clone().add(radial(.24*crown,R(-2.7,2.1),b));
-          // Sparse little branchlets break the outline beneath the canopy.
-          for(let a=-1;a<=1;a++){
-            leaf(spray,b+a*1.1,R(1.18,2.65),R(-1.64,1.35),.52,colors[(k+1)%4]);
-          }
-        }
-      }
-      for(let j=0;fruit&&j<(near?4:2);j++){
-        const q=tip.clone().add(radial(R(1,4),R(-7.7,-5.9),a+j*1.78));
-        const apple=species==='apple';
-        const tint=apple?['#d8371b','#f24b1d','#d42419'][j%3]:'#edb932';
-        lobe(q,.83,apple?.87:1.16,.85,tint,near?8:4,.02,apple?.08:-.14);
-        if(near){
-          if(!apple)lobe(q.clone().add(V(0,.72,0)),.51,.65,.51,tint,6);
-          limb(q.clone().add(V(0,.62,0)),q.clone().lerp(tip,.62),.08,.06,bark,4);
-          leaf(q.clone().add(V(0,1.3,0)),a+j,1.6,.49,.53,'#9dbb30');
-        }
-      }
-    }
-    lobe(top.clone().add(V(0,crown*.12,0)),crown*.68,crown*.75,crown*.71,colors[2],near?11:7,.15);
-    if (near) for(let i=0;i<7;i++)lobe(top.clone().add(radial(crown*.43,crown*.42,2.4*i)),crown*.37,crown*.41,crown*.39,colors[i%2+2],7);
-  } else if(species==='fir') {
-    limb(V(0,-3,0),V(0,52,0),1.5,.33,'#855b40',near?10:5);
-    // Irregular whorls. The near model has independently drooping boughs,
-    // branch forks, tufts at the tips and a visible woody trunk between them.
-    const green=['#224a38','#2f6141','#407044','#537f49','#688c4a'];
-    if(near){
-      for(let i=0;i<8;i++){
-        const t=i/8,r=15.65*(1-t*.85),y=14+t*45;
-        const branches=9-(i>>1),tone=green[Math.floor(4*t)];
-        for(let j=0;j<branches;j++){
-          const a=j*tau/branches+i*2.23+R(-.16,.16);
-          const length=r*R(.69,1.17),join=V(0,y+6.5+R(-1.5,1.5),0);
-          const tip=radial(length,y+R(-4,1.4)+t*5,a);
-          const side=radial(length*.18,0,a+Math.PI/2);
-          const middle=join.clone().lerp(tip,.57);
-          const ridge=middle.clone().add(V(0,3.2,0));
-          const peak=V(0,Math.min(63,y+15),0);
-          if(i<5)limb(join,middle,.27*(1-t),.11*(1-t),'#704b35',3);
-          for(const sign of [-1,1]){
-            const basal=middle.clone().addScaledVector(side,sign*1.5);
-            const split=join.clone().lerp(tip,.77).addScaledVector(side,sign);
-            const end=split.clone().add(radial(1.3,-1.3,a+sign*.64));
-            const light=R(.76,1.22);
-            const fan=(u,v,w,f)=>tri(u,sign>0?v:w,sign>0?w:v,tone,f*light,3);
-            fan(peak,basal,ridge,1.03);fan(ridge,basal,split,.91);
-            fan(ridge,split,tip,1.22);fan(ridge,split,end,.99);
-            fan(middle,split,basal,.61);fan(middle,tip,split,.67);
-            if(i<5)fan(middle,basal,join,.74);
-          }
-        }
-      }
-    }else{
-      const n=mid?11:6,steps=mid?5:4;
-      for(let i=0;i<steps;i++){
-        const t=i/steps,r=15.6*(1-t*.86),y=14+t*44;
-        const tip=V(0,Math.min(63,y+(mid?21:22)),0),base=V(0,y-2,0);
-        const p=[];
-        for(let j=0;j<n;j++)p.push(radial(r*R(.67,1.2),y+R(-3,2.6),j*tau/n+i*2.23));
-        for(let j=0;j<n;j++){
-          const a=p[j],b=p[(j+1)%n],tone=green[Math.floor(t*4)];
-          tri(a,tip,b,tone,R(.84,1.24),3);tri(a,b,base,tone,.54,3);
-          if(mid&&j%2===0){
-            const end=a.clone().lerp(b,.43).multiply(V(1.33,1,1.33));
-            end.y-=1.6;
-            const peak=a.clone().lerp(tip,.49);
-            tri(a,peak,end,tone,1.18,3);tri(end,peak,b,tone,.88,3);
-          }
-        }
-      }
-    }
-  } else if(species==='snag'){
+  const bark='#775945';
+  if(species==='snag'){
     // A few dead stems survived the felling, stripped to thin lateral twigs.
     const root=V(0,-.9),tip=V(1.8,34,-.5)
     limb(root,tip,.51,.06,'#79614e',near?6:4)
@@ -245,7 +140,7 @@ function specimen(species, tier, rng) {
             const node=base.clone().lerp(end,.44+l*.14)
             leaf(node,spin,R(.46,1.13),R(-.18,.66),R(.15,.38),green)
           }
-        }else lobe(end,stool?.79:1.2,stool?.74:1.53,stool?.84:1.12,green,4,.3)
+        }else for(let l=0;l<4;l++)leaf(end,side+l*2.4,stool?1.18:1.66,R(-.51,1.1),.52,green)
       }
       if(near)for(let k=0;k<6;k++)leaf(tip,k*2.4,.77,R(.04,.76),.28,k%2?'#84ad41':'#a5c647')
     }
@@ -312,14 +207,6 @@ function specimen(species, tier, rng) {
       const p=radial(rng()*1.7,-.26,a);
       const q=p.clone().add(radial(R(.46,1.58),R(.79,2.1),a));
       tri(p,p.clone().add(radial(.34,0,a+Math.PI/2)),q,i%3===0?'#acc24c':'#76952e');
-    }
-  } else if(species==='bush'||species==='berry'){
-    for(let i=0;i<5;i++){
-      const a=i*2.4,p=radial(R(.3,2),R(1,3.4),a);
-      lobe(p,2.5,2.3,2.6,i%2?'#497b31':'#79a138',near?7:4,.18);
-      if(near)for(let j=0;j<7;j++)leaf(p.clone().add(radial(1.75,j/3,j*2.4)),j*2.4,2,.86,.6,'#81ac40');
-      if(species==='berry')for(let j=0;j<(near?9:3);j++)
-        lobe(p.clone().add(radial(R(2.1,2.6),R(.2,1.3),a+j*.18)),.28,.28,.28,i%2?'#bf1836':'#46428a',4);
     }
   } else if(species==='needles'){
     // Sprays of fallen needles push out of the textured mat near the caps.
@@ -406,13 +293,14 @@ export function buildPlants(c) {
   // Upper and lower elevations, in map units, let the camera pass through
   // foliage and through the cavity under the trees on the cone.
   const wood={oak:[37,2.1],lime:[37,2.1],fir:[52,1.5],apple:[22,1.48],pear:[22,1.48],
+              birch:[39,1.1],pine:[48,1.5],plum:[22,1.48],cherry:[22,1.48],
               stump:[2.35,1.85],snag:[34,.51],sapling:[12,.24],coppice:[7,.44]};
   let rand=c.rng(23307);
   const R=(a,b)=>a+(b-a)*rand();
   const pick=a=>a[Math.floor(rand()*a.length)];
   const shade=(a,b)=>col('#ffffff',R(a,b));
   const footprint=(x,y,id)=>Math.hypot(x-c.sites[id][0],y-c.sites[id][1]);
-  const canopies=['oak','lime','apple','pear','fir'];
+  const canopies=speciesList;
   const transform=new THREE.Object3D();
   function plant(type,x,y,s,stretch=1,h=c.base(x,y),color=shade(.85,1.12)) {
     if(!batches.has(type)) batches.set(type,[]);
@@ -423,7 +311,7 @@ export function buildPlants(c) {
     }else transform.rotation.set(0,rand()*tau,0,'YXZ');
     transform.scale.set(s,stretch*s,s);
     transform.updateMatrix();
-    const r=canopies.includes(type)?s*stretch*(type==='fir'?63:type==='apple'||type==='pear'?32:55):s*stretch*(type==='reeds'?12:type==='snag'?34:type==='sapling'?13:7);
+    const r=canopies.includes(type)?s*stretch*(type==='fir'||type==='pine'?63:orchardTypes.includes(type)?32:55):s*stretch*(type==='reeds'?12:type==='snag'?34:type==='sapling'?13:7);
     const m=transform.matrix.clone();
     const trunk=wood[type];
     if(trunk){
@@ -441,13 +329,20 @@ export function buildPlants(c) {
     batches.get(type).push({m,color,sphere:new THREE.Sphere(V(x,h+r*.5,-y),r*.82+4)});
   }
   function addTree(type,x,y,s,h,rooted=true){
-    const fruit=type==='apple'||type==='pear';
-    const ht=type==='fir'?63:fruit?32:55;
+    // Partition existing stems without drawing a new site or consuming a
+    // location random number. Summit pines retain the atlas distribution.
+    const variant=Math.abs(Math.sin(x*9.12+y*6.84));
+    if(type==='lime'&&variant<.51)type='birch';
+    if(type==='fir'&&Math.hypot(x-hx,y-hy)>hr&&variant<.57)type='pine';
+    if(type==='apple'&&variant<.48)type='cherry';
+    if(type==='pear'&&variant<.54)type='plum';
+    const fruit=orchardTypes.includes(type);
+    const ht=type==='fir'||type==='pine'?63:fruit?32:55;
     const stretch=R(.86,1.23);
     plant(type,x,y,s,stretch,h,col(pick(['#fffecf','#fcfefb','#ffffed','#fff6cb','#d6efe1']),R(.91,1.14)));
     if(rooted){
-      c.block(x,y,(fruit?1.37:type==='fir'?1.55:2)*s);
-      c.treeShadow(x,y,(fruit?12:type==='fir'?14:18)*s,ht*stretch*s);
+      c.block(x,y,(fruit?1.37:type==='fir'||type==='pine'?1.55:type==='birch'?1.1:2)*s);
+      c.treeShadow(x,y,(fruit?12:type==='fir'||type==='pine'?14:18)*s,ht*stretch*s);
     }
   }
   const {axis_x:hx,axis_y:hy,radius:hr}=c.layers.hill[0].properties
@@ -623,7 +518,7 @@ export function buildPlants(c) {
     const spacing=(orchard?10:13)*s;
     if(!available(x,y,spacing))continue;
     const evergreen=.25+.18*Math.sin(x*.012+y*.006)+.16*Math.sin(y*.021)+.26*(y>1000);
-    const type=orchard?pick(['apple','pear']):rand()<evergreen?'fir':pick(['oak','lime']);
+    const type=orchard?pick(orchardTypes):rand()<evergreen?'fir':pick(['oak','lime']);
     const fringe=x>357&&x<895&&y>978&&y<1130
     const size=fringe?.41+.25*(1+Math.sin(x*.11+y*.09))*.5:1
     addTree(type,x,y,s*(orchard?c.scale(28):size),c.base(x,y));
@@ -725,7 +620,7 @@ export function buildPlants(c) {
     const x=R(x0,c.W),y=R(y0,c.H);
     if(margin(x,y)<1||bank(x,y,8)||c.within(x,y,'water')||c.within(x,y,'rock')||
        c.within(x,y,'sand')||c.within(x,y,'structure')||c.nearRoad(x,y,-1))continue;
-    const bush=rand()<(c.within(x,y,'orchard')?.4:.145);
+    const bush=rand()<(c.within(x,y,'orchard')?.4:.145)&&Math.hypot(x-1284,y-557)>10;
     if(bush&&!c.within(x,y,'clearing')&&!c.within(x,y,'meadow')&&!c.within(x,y,'village')&&
       !approach(x,y)&&
       !inView(x,y)&&c.clear(x,y,5)&&!reserves.some(([id,r])=>footprint(x,y,id)<r*.64)){
@@ -763,16 +658,32 @@ export function buildPlants(c) {
     if(i%13===0)plant('fallen',x,y,R(.52,1.1))
     for(let j=0;j<3;j++)plant('grass',x+R(-1,1),y+R(-1,1),R(.5,1.12))
   }
+  // Plate 15. A low, fruit-bearing aisle on either side of the orchard
+  // inspection point; the lane through its middle is left open to walk.
+  rand=c.rng(582)
+  for(const [type,x,y,s] of [['apple',1277.7,561,.59],['pear',1290.6,563,.61],
+    ['plum',1277.1,570,.74],['cherry',1292.2,573,.72]]){
+    if(!c.clear(x,y,2))continue
+    const scale=s*c.scale(28)
+    plant(type,x,y,scale,.97)
+    c.block(x,y,1.3*scale)
+    c.treeShadow(x,y,10*scale,25*scale)
+  }
+  for(const [x,y,s] of [[1280.1,560,.70],[1288.5,561,.71],[1279.9,566,1.03],[1289,569,1.14]]){
+    plant('berry',x,y,s*c.scale(28))
+  }
   rand=savedRand
   // Reuse a fixed instance buffer per species/LOD. Camera updates only upload
   // visible matrices. Extra frustum margin covers the angular update threshold.
   const material = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
   const woodMaterial=woodlandMaterial(c.rng(2816));
-  const draws=[];
+  const draws=[],perches=[];
+  const compact=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches;
   for(const [type,plants] of batches){
     const tree=canopies.includes(type);
-    const ranges=tree?[94,304,Infinity]:
-      type==='sapling'||type==='coppice'?[54,330]:type==='snag'?[86,530]:type==='fallen'?[65,120]:
+    const ranges=tree?[orchardTypes.includes(type)?47:compact?49:73,compact?167:246,Infinity]:
+      type==='berry'||type==='bush'?[33,157]:
+      type==='sapling'||type==='coppice'?[86,330]:type==='snag'?[86,530]:type==='fallen'?[65,120]:
       type==='grass'?[35,93]:type==='reeds'?[38,114,910]:
       type==='needles'?[10,21]:type.startsWith('cap')?[14,72]:
       type==='stump'?[55,510]:['sun','poppy','blue','cream'].includes(type)?[24,126,720]:[72,225];
@@ -788,6 +699,10 @@ export function buildPlants(c) {
       c.group.add(mesh);
       return mesh;
     });
+    if(tree&&type!=='fir'&&type!=='pine'){
+      const elbow=lod[0].geometry.userData.perch
+      for(const plant of plants)perches.push(elbow.clone().applyMatrix4(plant.m))
+    }
     // A single crown or stretch of reeds contains thousands of plants.
     // Cull whole patches first, keeping one draw per species and LOD.
     const patches=new Map();
@@ -801,6 +716,7 @@ export function buildPlants(c) {
     }
     draws.push({lod,ranges,patches:Array.from(patches.values())});
   }
+  const birds=buildBirds(c,perches)
   const frustum=new THREE.Frustum(), mat=new THREE.Matrix4();
   const pos=V(1e5,0,0), quat=new THREE.Quaternion();
   let prevFov,prevAspect,prevFar;
@@ -809,7 +725,9 @@ export function buildPlants(c) {
     for(const plane of frustum.planes)if(plane.distanceToPoint(sphere.center)<-radius)return true;
     return false;
   }
-  function update(camera) {
+  function update(camera,t=0) {
+    birds.update(camera,t)
+    if(woodMaterial.userData.time)woodMaterial.userData.time.value=t;
     const far=c.group.parent?.fog?.far??4000;
     if(pos.distanceToSquared(camera.position)<9&&quat.angleTo(camera.quaternion)<.075&&
       prevFov===camera.fov&&prevAspect===camera.aspect&&prevFar===far)return;
@@ -843,5 +761,5 @@ export function buildPlants(c) {
     }
   }
   const botany=Object.fromEntries(Array.from(batches,([name,items])=>[name,items.length]));
-  return {update,botany,trunks,summitPines:summit.length,outerTrees,lowerTrees};
+  return {update,botany,trunks,birdView:birds.birdView,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
 }

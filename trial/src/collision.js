@@ -58,7 +58,7 @@ function trunks(rows){
  return makeIndex(array)
 }
 export function indexSystem(name,system){
- if(name==='ground')return // ground heights are queried against the terrain triangles
+ if(['ground','aquatic'].includes(name))return // ground heights are queried against the terrain triangles
  system.collision=name==='plants'?trunks(system.api.trunks??[]):solids(system.group)
 }
 export function makeSweep(systems){
@@ -79,7 +79,7 @@ export function makeSweep(systems){
    return normal.lengthSq()>r*r+1e-8||normal.dot(ray.direction)<-1e-7
   }
  }
- return function blocked(a,b,radius,under=false,rabbit=false){
+ return function blocked(a,b,radius,under=false,rabbit=false,mole=false,cabin=false){
   segment.start.set(a.x,a.z,-a.y)
   segment.end.set(b.x,b.z,-b.y)
   ray.origin.copy(segment.start)
@@ -90,7 +90,7 @@ export function makeSweep(systems){
   r=radius
   extent.makeEmpty().expandByPoint(segment.start).expandByPoint(segment.end).expandByScalar(r)
   for(const key in systems){
-   if(rabbit!==(key==='rabbit'))continue
+   if(!!rabbit!==(key==='rabbit')||!!mole!==(key==='mole')||!!cabin!==(key==='cabin'))continue
    if(under&&key!=='underground'&&(key!=='land'||extent.min.x>910||extent.max.y<0))continue
    if(!under&&key==='underground'&&extent.max.x<900)continue
    if(!under&&key==='underground'&&extent.min.x>910)continue

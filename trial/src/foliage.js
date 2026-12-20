@@ -40,9 +40,9 @@ function weave(kind,random){
     const pine=kind==='pine'
     // Draw sprays of actual individual leaves over deeper shaded layers.
     // The darkest gaps are clipped near the viewer for an open silhouette.
-    for(let i=0;i<(pine?380:840);i++){
+    for(let i=0;i<(pine?455:710);i++){
       const x=R(0,w),y=R(0,w),ang=R(-3.14,3.14),t=R(.65,1.28)
-      const tone=R(88,186)
+      const tone=R(76,209)
       stamp(x,y,58,(u,v)=>{
         g.save();g.translate(u,v);g.rotate(ang);g.scale(t,t)
         g.strokeStyle='#493b2a';g.lineWidth=1.35
@@ -86,30 +86,58 @@ export function woodlandMaterial(random){
   if(typeof document==='undefined')return material
   const bark=weave('wood',random),leaves=weave('leaf',random),pine=weave('pine',random)
   material.addEventListener('dispose',()=>{bark.dispose();leaves.dispose();pine.dispose()})
+  // Displace only the exposed canopy. Per-instance phase makes adjacent
+  // branches move in a passing gust, without altering trunk collisions.
+  const clock={value:0}
+  material.userData.time=clock
   material.onBeforeCompile=s=>{
     s.uniforms.barkWeave={value:bark}
     s.uniforms.leafWeave={value:leaves}
     s.uniforms.pineWeave={value:pine}
-    s.vertexShader='attribute vec3 growth; varying vec3 vGrowth; varying float vAltitude;\n'+s.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nvGrowth=growth; vAltitude=position.y;')
+    s.uniforms.groveTime=clock
+    s.vertexShader='attribute vec3 growth; varying vec3 vGrowth; varying float vAltitude; uniform float groveTime;\n'+s.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+      vGrowth=growth; vAltitude=position.y;
+      if(growth.z>1.5&&growth.z<3.5) {
+        vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+        float motion=sin(.045*p.x+.021*p.z-groveTime*1.18);
+        float sway=motion+.31*sin(.16*p.z+.27*p.y-groveTime*2.36);
+        transformed.xz+=vec2(.27,.15)*sway*min(1.,position.y*.043);
+      }
+      `)
     s.fragmentShader='varying vec3 vGrowth; varying float vAltitude; uniform sampler2D barkWeave,leafWeave,pineWeave;\n'+s.fragmentShader.replace(
       '#include <color_fragment>',`#include <color_fragment>
       float tag=vGrowth.z;
       if(tag>.5){
         vec2 st=vGrowth.xy;
-        if(tag<1.5){
+        if(tag>4.5) {
+          // Fine bloom on dark plums and highlights on waxy apples.
+          float sheen=max(0.,dot(normalize(vNormal),normalize(vec3(-.46,.62,.71))));
+          float l=texture2D(barkWeave,st*2.).r;
+          diffuseColor.rgb*=.87+.27*l;
+          diffuseColor.rgb+=.46*pow(sheen,39.)+.046*pow(sheen,5.);
+        }else if(tag<1.5||tag>3.5){
           float b=texture2D(barkWeave,st).r;
           float moss=(1.-smoothstep(.0,3.2,vAltitude))*(1.-smoothstep(.26,.54,b));
-          vec3 wood=diffuseColor.rgb*(.25+1.63*b);
-          diffuseColor.rgb=mix(wood,vec3(.111,.142,.037)*(.81+b),moss*.8);
+          vec3 wood=diffuseColor.rgb*(.21+1.78*b);
+          if(tag>3.5){
+            float fissure=texture2D(barkWeave,st.yx*vec2(2.3,.52)).r;
+            float lilac=smoothstep(.15,.28,fissure+.18*(b-.5));
+            wood=diffuseColor.rgb*(.052+.94*lilac)*(.68+.57*b);
+          }
+          diffuseColor.rgb=mix(wood,vec3(.084,.116,.032)*(.81+b),moss*.8);
         }else{
           float v=tag>2.5?texture2D(pineWeave,st).r:texture2D(leafWeave,st).r;
-          // Texture filtering closes the small gaps progressively with distance.
-          float nearView=1.-smoothstep(54.,195.,vViewPosition.z);
-          if(v<.219*nearView)discard;
-          vec3 shade=vec3(.22,.29,.24);
-          vec3 sunlit=vec3(1.87,1.71,1.31);
-          diffuseColor.rgb*=mix(shade,sunlit,v);
+          // A second, coarser layer gives ragged sunlit silhouettes at
+          // flight distance even once small leaves have been mip-filtered.
+          float cluster=texture2D(leafWeave,st*.246).r;
+          float facing=abs(dot(normalize(vNormal),normalize(vViewPosition)));
+          float nearView=1.-smoothstep(60.,255.,vViewPosition.z);
+          float fray=1.-smoothstep(110.,840.,vViewPosition.z)*.53;
+          if(v+.24*cluster<.325+.046*nearView+fray*(.352-.43*facing))discard;
+          vec3 shade=vec3(.20,.31,.27);
+          vec3 sunlit=vec3(2.32,1.98,1.46);
+          diffuseColor.rgb*=mix(shade,sunlit,v)*(.64+.89*cluster);
         }
       }
       `)

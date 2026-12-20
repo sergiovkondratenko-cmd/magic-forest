@@ -1,3 +1,4 @@
+import {buildVillage,houseFinish} from './village05.js'
 import {buildBurrows} from './burrows.js'
 import * as THREE from 'three'
 import {buildLodge} from './lodge.js'
@@ -11,6 +12,30 @@ export function buildHomes(c) {
   const picks = list => list[Math.floor(rand()*list.length)]
   const areas = new Map(), views = {}
   let buckets
+  // The nest and perch remain stationary. Keep the articulated pieces
+  // in their own small buffers rather than uploading all the homes again.
+  const movements=[],soft=new THREE.SphereGeometry(1,14,10)
+  let moving=null
+  function hinge(x,h,z,action) {
+    const basis=frame.clone().multiply(new THREE.Matrix4().makeTranslation(x,h,z))
+    const joint={action,basis,point:new V().setFromMatrixPosition(basis),inverse:basis.clone().invert(),parts:[]}
+    movements.push(joint)
+    moving=joint
+    return joint
+  }
+  const step=new THREE.Object3D(),pose=new THREE.Matrix4()
+  function update(camera,t=0){
+    village.update(camera,t)
+    for(const {action,basis,point,parts} of movements){
+      if(camera.position.distanceToSquared(point)>150*150)continue
+      step.position.set(0,0,0);step.rotation.set(0,0,0);step.scale.setScalar(1)
+      action(step,t);step.updateMatrix()
+      for(const [batch,i,local] of parts){
+        batch.setMatrixAt(i,pose.copy(basis).multiply(step.matrix).multiply(local))
+        batch.instanceMatrix.needsUpdate=true
+      }
+    }
+  }
   const boxShape = new THREE.BoxGeometry()
   const bud = new THREE.IcosahedronGeometry(1,0)
   const round = new THREE.IcosahedronGeometry(1,1)
@@ -47,8 +72,9 @@ export function buildHomes(c) {
       else m.makeRotationFromEuler(new THREE.Euler(...rotation))
     }
     m.scale(new V(w,t,d)).setPosition(x,h,z).premultiply(frame)
+    if(moving&&shape===round)shape=soft
     if (!buckets.has(shape)) buckets.set(shape,[])
-    buckets.get(shape).push([m,color])
+    buckets.get(shape).push([m,color,moving])
   }
   function box(color,...pose) { add(boxShape,color,...pose) }
   function ball(color,...pose) { add(round,color,...pose) }
@@ -96,6 +122,9 @@ export function buildHomes(c) {
 
   // The fronts face the village commons. The Fox and Wolf houses are
   // respectively log-built and stone, following illustration 17.
+  const villageDoors=[],houseDoors={}
+  const cottages=['Дом углежога','Дом пекаря','Дом кузнеца','Дом ткачихи','Дом пасечника',
+    'Дом пильщика','Дом гончара','Дом травницы','Дом повара','Дом часовщика']
   c.layers.roof.forEach((f,i)=>{
     const id=+f.properties.link, scale=c.scale(id)
     const [a,b,d,e]=f.geometry.coordinates[0]
@@ -135,6 +164,11 @@ export function buildHomes(c) {
       box(edge,sign*(half+.96),h*.5,0,.2,.35,4)
     }
     const face=z+((wolf||fox) ? .9 : .34)
+    const ty=y-front*(face+.36)*scale
+    const exterior={id:id===4?villageDoors.length+1:id,name:id===4?cottages[villageDoors.length]:c.names[id],
+      x,y:ty-front*7.5,tx:x,ty,z:floor,front}
+    if(id===4)villageDoors.push(exterior)
+    else houseDoors[id]=exterior
     door(0,.24,face,5.7,9.7,wolf?'#703825':'#984d28')
     for (const side of [-1,1]) {
       const u=half*side*.62
@@ -188,41 +222,40 @@ export function buildHomes(c) {
     }
   })
   // A view along the open lane between the two ranks of houses.
-  aim(4,741,975,667,990,c.base(667,990)+8)
-  const fence=c.layers.fence[0].geometry.coordinates, picketSize=c.scale(6)
-  for(let j=1;j<fence.length;j++){
-    const [x0,y0]=fence[j-1], [x1,y1]=fence[j], dx=x1-x0, dy=y1-y0
-    const len=hypot(dx,dy), angle=atan2(dy,dx), count=Math.ceil(len/11)
-    c.box((x1+x0)*.5,(y1+y0)*.5,len/2,.76*picketSize,angle)
-    for(let k=0;k<count;k++){
-      const x=x0+dx*k/count,y=y0+dy*k/count
-      locate(x,y,c.base(x,y),1,angle)
-      add(logShape,picks(bark),0,3*picketSize,0,.87*picketSize,8.6*picketSize,.87*picketSize)
-      add(cone,'#ca8749',0,7.9*picketSize,0,.92*picketSize,1.35*picketSize,.92*picketSize)
-      const dh=c.base(x+dx/count,y+dy/count)-c.base(x,y)
-      for(const y of [2,5.4])stick(picks(oak),[0,y*picketSize,0],[len/count,y*picketSize+dh,0],.4*picketSize)
-    }
-  }
+  aim(4,735,970,735,984,c.base(735,984)+3.7)
+  const fence=c.layers.fence[0].geometry.coordinates
+  const village=buildVillage(c,villageDoors)
+  Object.defineProperties(views,{villageDoors:{value:villageDoors},houseDoors:{value:houseDoors},
+    village:{value:village},update:{value:update}})
   {
     const [x1,y1]=fence[0],[x0,y0]=fence.at(-1)
     const w=hypot(x1-x0,y1-y0)/2, x=(x1+x0)/2,y=(y1+y0)/2,h=c.base(x,y)
     const angle=atan2(y1-y0,x1-x0), s=c.scale(5)
     locate(x,y,h,1,angle)
     for(const side of [-1,1]){
-      box('#6b3522',w*side,7*s,0,2.35*s,17*s,2.35*s)
-      for (const t of [1,12])box('#b46936',w*side,t*s,0,2.75*s,1.35*s,2.75*s)
+      box('#6b3522',w*side,9*s,0,2.6*s,21*s,2.6*s)
+      for (const t of [1,15])box('#b46936',w*side,t*s,0,2.75*s,1.35*s,2.75*s)
       c.block(x+side*w*cos(angle),y+side*w*sin(angle),1.9*s)
-      stick('#ab622d',[side*w,9*s,0],[side*(w-5),14*s,0],.8)
-      box('#ac5525',0,17*s,side*2,w*2+6*s,.89*s,5.5,[side*.5,0,0])
-      for(let k=0;k<5;k++)box(picks(oak),side*w,3.85*s,-1.12-k*1.86,.71,7.75*s,1.75)
-      for(let k=0;k<2;k++)box(edge,side*w,(1.1+5.5*k)*s,-5,1.07,.91,10.3)
-      c.box(x+side*w*cos(angle)-5*sin(angle),y+side*w*sin(angle)+5*cos(angle),.6,5,angle)
+      stick('#ab622d',[side*w,12*s,0],[side*(w-5),17*s,0],.8)
+      box('#ac5525',0,20*s,side*2,w*2+6*s,.89*s,5.5,[side*.5,0,0])
+      // Keep a narrow passage through the partly open leaves.
+      const leaf=angle+side*.79
+      const ax=x+side*w*cos(angle),ay=y+side*w*sin(angle)
+      locate(ax,ay,h,1,leaf)
+      for(let k=0;k<7;k++)box(picks(oak),0,7*s,-.86-k*1.51,.85,14.3*s,1.55)
+      for(let k=0;k<2;k++){
+        box(edge,0,(1.1+11.4*k)*s,-5.35,1.07,.91,10.5)
+        for(let j=0;j<6;j++)ball('#342d25',.57*side,(1.1+11.4*k)*s,-1.33-j*1.61,.143,.163,.163)
+      }
+      stick(edge,[side*.45,1.4*s,-1],[side*.45,12.22*s,-9.86],.39)
+      c.box(ax-5.35*sin(leaf),ay+5.35*cos(leaf),.69,5.4,leaf)
+      locate(x,y,h,1,angle)
     }
-    box(edge,0,14*s,0,2*w+4,2.7*s,2.6)
-    box('#793c1e',0,18*s,0,2*w+7,1.46,1.34)
-    aim(5,x+35*sin(angle),y-35*cos(angle),x,y,h+7*s)
+    box(edge,0,17*s,0,2*w+4,2.7*s,2.6)
+    box('#793c1e',0,21*s,0,2*w+7,1.46,1.34)
+    aim(5,x+17*sin(angle),y-17*cos(angle),x,y,h+8*s)
     const [fx,fy]=c.sites[6]
-    aim(6,738,914,fx+8,fy,c.base(fx,fy)+4.5)
+    aim(6,738,914,fx+8,fy,c.base(fx,fy)+8.5)
   }
 
   buildBurrows(c,views,{add,box,locate,stick,taper,post,aim})
@@ -252,12 +285,22 @@ export function buildHomes(c) {
       if(j%3===0)stick('#baac69',end,[end[0]+rand()-.5,end[1]+rand()*.72,end[2]+rand()-.5],.046)
     }
     for(const side of [-1,1])ball('#e3dfc0',side*1.3,1.3,1.4,.48,.61,.46)
+    hinge(0,1.34,0,(bone,t)=>{
+      bone.position.y=.038*sin(t*2.16)
+      bone.rotation.z=.031*sin(t*1.44)
+      bone.scale.y=1+.024*sin(t*2.16)
+    })
     ball('#865333',0,1.98,0,2.1,1.24,1.13)
     bunch('#684326',1.8,2.34,0,1.18,.5,.8,[0,0,.33])
     for(const side of [-1,1]){
       ball('#b27f4d',.32,2.11,side*.81,1.6,.83,.46,[0,0,.15])
       ball('#384e49',1.15,2.11,side*1.15,.67,.22,.12,[0,0,.16])
     }
+    hinge(-1.27,2.65,0,(bone,t)=>{
+      bone.position.y=.038*sin(t*2.16)
+      bone.rotation.y=.43*sin(t*.85)+.265*sin(t*1.54)
+      bone.rotation.z=.067*sin(t*1.43)+.32*Math.pow(.5+.5*sin(t*.86),12)
+    })
     ball('#ba8543',-1.27,3,0,.75,1.23,.74)
     ball('#946035',-1.5,3.73,0,.91,.93,.86)
     ball('#f9ac39',-2.41,3.54,.27,.7,.2,.45,[0,.4,0])
@@ -266,6 +309,7 @@ export function buildHomes(c) {
       ball('#231916',-1.82,3.91,side*.8,.144,.154,.125)
       ball('#ffffff',-1.86,3.96,side*.92,.049,.044,.03)
     }
+    moving=null
     c.block(x,y,2.6*s);c.shadow(x,y,5*s)
     views[15]=[x+1.55*s,y+9.8*s,x,y,-.285,h+5.12*s]
   }
@@ -380,21 +424,37 @@ export function buildHomes(c) {
     // Scale around the animal's feet to keep them on the same perch.
     const animal=.7
     locate(ax-11.8*(1-animal)*s,ay-(1-animal)*s,rise+14.9*(1-animal)*s,s*animal)
+    const squirrelBody=hinge(-12,15.4,1,(bone,t)=>{
+      bone.scale.y=1+.027*sin(t*3.95)
+    })
     ball('#b14f1e',-12,16.5,1,1.61,1.96,1.23,[0,0,-.45])
     ball('#edba75',-10.98,16.32,1.4,.71,1.26,.92,[0,0,-.43])
+    const squirrelHead=hinge(-10.99,17.1,1,(bone,t)=>{
+      bone.rotation.z=.105*sin(4.97*t)-.15*Math.sin(t*1.5)
+      bone.rotation.y=.37*sin(1.45*t)+.08*sin(4*t)
+      bone.position.y=.058*sin(3.95*t)
+    })
     ball('#c56226',-10.55,18,1,1.15,1.07,1.13)
     ball('#f6c082',-9.72,17.81,1,.74,.57,.68)
     ball('#43201a',-9.13,17.91,1,.23,.24,.23)
+    hinge(-13.28,16.35,1,(bone,t)=>{
+      bone.rotation.z=.174*sin(2.15*t)+.064*sin(5.4*t)
+      bone.rotation.x=.187*sin(1.43*t)
+    })
     ball('#a74315',-14.26,17.88,.9,1.64,3.08,1.54,[0,0,.39])
     ball('#c4581c',-14.83,20.26,.91,1.93,1.66,1.55)
     ball('#e98230',-13.69,20.2,.92,1.56,1.21,1.46)
     for(const side of [-1,1]){
+      moving=squirrelHead
       add(cone,'#a83c12',-10.85,19.1,1+side*.6,.52,1.52,.42,[0,0,.21])
       ball('#150f0b',-10.11,18.13,1+side*.97,.237,.238,.203)
       ball('#fff8d1',-10.02,18.23,1+side*1.11,.083,.082,.074)
+      moving=null
       ball('#a13f15',-11.7,15.36,1+side*.86,1.32,.56,.57)
+      moving=squirrelBody
       ball('#a74816',-10.47,16.81,1+side*.69,.86,.36,.33,[0,0,-.2])
     }
+    moving=null
     const house=c.scale(22)*.79
     locate(ax,ay,h+sill*s,house)
     // Anchor against the trunk regardless of the per-feature size setting.
@@ -413,12 +473,14 @@ export function buildHomes(c) {
     views[23]=[x+282*s,y-137*s,x,y,-.122,h+height*s*.64]
   }
 
-  for(const batches of areas.values()) for(const [geometry,parts] of batches) {
-    const material=geometry===board?new THREE.MeshBasicMaterial():new THREE.MeshLambertMaterial({flatShading:true})
+  for(const [area,batches] of areas) for(const [geometry,parts] of batches) {
+    const material=geometry===board?new THREE.MeshBasicMaterial():new THREE.MeshLambertMaterial({flatShading:geometry!==soft})
+    if(area==='middleN'&&geometry!==board)houseFinish(material)
     const batch=new THREE.InstancedMesh(geometry,material,parts.length)
     batch.name='Homes / '+geometry.type
     if(geometry===crown||geometry===leavesCluster)batch.userData.foliage=true
-    parts.forEach(([matrix,color],i)=>{
+    parts.forEach(([matrix,color,track],i)=>{
+      if(track)track.parts.push([batch,i,track.inverse.clone().multiply(matrix)])
       batch.setMatrixAt(i,matrix)
       batch.setColorAt(i,new THREE.Color(color))
     })

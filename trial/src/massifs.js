@@ -1,4 +1,4 @@
-// Revision 04. The passage is worn between two opposing, irregular walls.
+// Revision 05. The passage is worn between two opposing, irregular walls.
 // Preserve the named bend on the atlas and both dwellings at the rock foot.
 export function expandMountains(model){
  const get=(kind,id)=>model.features.find(f=>f.properties.layer===kind&&+f.properties.link===id)
@@ -32,11 +32,17 @@ export function expandMountains(model){
  const ring=a=>[[...a,a[0]]]
  // Both shoulders taper before the expanded map limits. In particular,
  // the tails by the gorge no longer pin the two cottages against a border.
- west.geometry.coordinates=ring([[867,20],[871,57],[878,68],[878,112],[855,130],
+ // The south-west face follows the inside of each switchback. Keeping the
+ // footprint itself on the uphill shoulder also prevents tree placement in
+ // the old trench between the isolated spur and the actual mountain.
+ west.geometry.coordinates=ring([[878,65],[878,112],[855,130],
    [904,165],[939,184],[968,236],[1048,259],[1108,327],[1179,402],...w,
    [1471,-44],[1416,-10],[1371,76],[1323,97],[1254,77],[1221,-20],[1240,-78],
-   [1214,-150],[1240,-210],[1178,-260],[1115,-244],[1096,-205],[1046,-166],
-   [998,-145],[957,-96],[905,-105],[861,-88],[847,-45],[863,4]])
+   [1214,-150],[1240,-210],[1178,-260],[1115,-244],[1092,-241],
+   [1073,-231],[1051,-229],[1038,-207],[1006,-193],[985,-199],[976,-189],
+   [985,-175],[981,-165],[958,-141],[948,-137],[917,-149],[894,-134],[879,-113],
+   [840,-121],[825,-111],[830,-87],[814,-71],[827,-41],[811,-19],[824,0],
+   [825,5],[813,29],[825,39],[841,26],[854,30],[867,56],[860,65]])
  east.geometry.coordinates=ring([e[0],[1334,531],[1402,581],[1451,621],[1534,703],[1646,741],
    [1724,718],[1770,751],[1858,702],[1902,707],[1875,628],[1904,577],[1856,535],
    [1864,476],[1794,510],[1752,448],[1672,471],[1613,353],[1542,302],[1494,315],

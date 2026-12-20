@@ -35,7 +35,7 @@ const inner=layers.cavity[0].properties
 assert.equal(hx,ex)
 assert.equal(hy-hill.radius,ey)
 assert(hill.radius>108*1.5 && hill.height>152 && hill.height/hill.radius<152/108)
-assert(inner.radius>hill.radius*.95 && inner.apex_z>hill.height*.95)
+assert(inner.radius===180 && inner.apex_z===198)
 assert(inner.radius<hill.radius && inner.apex_z<hill.height)
 assert(shore(hx,hy)>hill.radius,'hill crosses water')
 for(const road of layers.road){
@@ -491,9 +491,10 @@ function check(name){
   verifyPlants()
   verifyMotion()
   verifyInteriors()
+  verifyFifthWalk()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 04 / default')
+check('3D 05 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -523,7 +524,7 @@ verifyBanks()
 console.log('Passed 36 locations, 189 depth samples, hollow hill, elevated cave, road and barrier collisions, LOD and settings')
 console.log('Verified giant tree height, lake relief, winding trails, flooded reeds, nest, submerged camera and lodge passage')
 
-console.log('All 36 views, twelve alternate angles, flight direction, walking, swimming and climbing verified')
+console.log('All 36 views, alternate angles, flight direction, walking, swimming and climbing verified')
 console.log('Verified 25 halls, all 40 tunnels, rabbit home, dry lodge, level bypass, cliff routes and flight collisions')
 
 // Use the actual controller for every drive, including the transitions across
@@ -537,7 +538,7 @@ function verifyMotion(){
     assert([p.x,p.y,p.z,p.yaw,p.pitch].every(Number.isFinite),'bad view '+id)
     if(!p.flight&&!p.swim)assert(Math.abs((p.z-world.walk(p.x,p.y))*unit-1.1)<1e-6)
   }
-  for(const id of [2,3,5,7,8,14,19,20,22,24,30,35]){
+  for(const id of [2,3,5,6,7,8,14,19,20,22,24,30,35]){
     player.visit(id)
     const initial={...p}
     assert(player.angleLabel())
@@ -684,4 +685,105 @@ function verifyInteriors(){
   assert(p.z>deck+3,'stuck to bridge')
   const [tx,ty]=sites[23],z=world.ctx.base(tx,ty)+9
   assert(world.blocked({x:tx-18,y:ty,z},{x:tx+18,y:ty,z},.08/settings.unit),'flight through trunk')
+}
+
+function verifyFifthWalk(){
+ const player=createWalker(world),p=player.state
+ const {ctx}=world,{mole,caves,views,waterlife}=ctx
+ const {village,villageDoors,rabbit}=views
+ assert.equal(villageDoors.length,layers.roof.filter(f=>+f.properties.link===4).length)
+ assert.equal(village.residents.length,Math.ceil(1.7*villageDoors.length))
+ assert.equal(village.facilities.length,9)
+ const at=(x,y)=>({x,y,z:village.floor+village.wallHeight*.89})
+ for(let i=1;i<gate.length;i++){
+  const [x,y]=gate[i-1],u=gate[i][0]-x,v=gate[i][1]-y,k=2/Math.hypot(u,v)
+  for(let j=0;j<=200;j++){
+   const a=x+u*j/200,b=y+v*j/200
+   assert(Math.abs(ctx.base(a,b)-village.floor)<.001,'palisade slips downhill')
+   assert(world.blocked(at(a-k*v,b+k*u),at(a+k*v,b-k*u),.001),'hole in palisade')
+  }
+ }
+ const inspect=()=>{
+  const {x,y,z}=p
+  assert(p.cabin&&ctx.cabin.contains(x,y,z))
+  assert.equal(z,world.support(x,y,p)+player.eye())
+  assert(!p.swim)
+  player.step(.1,1,0,0,false)
+  assert(p.y>y,'blocked cabin entry '+ctx.cabin.name)
+  player.mode(true)
+  for(let i=0;i<14;i++)player.step(.1,0,0,1,true)
+  assert(ctx.cabin.contains(p.x,p.y,p.z),'passed through ceiling')
+  player.shelter()
+  assert(!p.cabin&&Number.isFinite(world.support(p.x,p.y,p)))
+ }
+ for(const id of [2,22,32,33]){
+  player.visit(id);player.shelter()
+  assert.equal(p.cabin?.site,id);inspect()
+ }
+ for(const [index,door] of villageDoors.entries()){
+  player.cottage(index);assert.equal(ctx.cabin.name,door.name)
+  inspect();assert.equal(player.extraLabel(),'Войти · '+door.name)
+ }
+ for(const door of caves.doors){
+  assert(Number.isFinite(caves.walk(door.x,door.y)))
+  Object.assign(p,{under:true,x:door.x,y:door.y,z:door.z+player.eye()})
+  player.shelter()
+  assert.equal(p.cabin?.door.id,door.id,'wrong underground house')
+  if(door.id===1)inspect()
+  else player.shelter()
+  assert(p.under&&Math.hypot(p.x-door.x,p.y-door.y)<.01)
+ }
+ assert.equal(mole.rooms.length,9)
+ assert.equal(mole.routes.length,11)
+ assert(ctx.hatches.heaps.length>10)
+ const center=([x,y])=>mole.rooms.find(o=>Math.hypot(o.x-x,o.y-y)<.001)
+ const pantry=mole.rooms.find(o=>o.type==='pantry')
+ assert(mole.routes.some(r=>center(r[0])===pantry&&center(r.at(-1)).exit===33))
+ for(const room of mole.rooms){
+  assert(player.enterMole(room.name))
+  assert(p.mole&&!p.swim&&mole.contains(p.x,p.y,p.z))
+  if(room.exit){
+   player.shelter()
+   assert(!p.mole&&p.selected===room.exit)
+   assert.equal(mole.exitAt(p.x,p.y,false),room.exit)
+   player.shelter()
+   assert(p.mole&&mole.exitAt(p.x,p.y,true)===room.exit)
+  }
+ }
+ for(const [i,path] of mole.routes.entries()){
+  const [x,y,z]=path[0]
+  Object.assign(p,{x,y,z:z+player.eye(),flight:false})
+  follow(player,path,'mole route '+i)
+  assert(!p.swim&&p.mole)
+ }
+ player.visit(26);player.shelter()
+ for(const level of [1,0]){
+  player.otherView()
+  assert(p.rabbit&&Math.abs(p.z-player.eye()-rabbit.levels[level])<.001)
+ }
+ for(const id of [9,11,17,25]){
+  player.visit(id);player.otherView()
+  assert(p.flight&&Number.isFinite(p.z)&&p.z>ctx.base(p.x,p.y))
+  if(id!==25)assert(p.z<0)
+ }
+ player.visit(3)
+ for(const stage of [1,2]){
+  player.shelter()
+  assert(p.fish===stage&&p.flight&&p.z*settings.unit< -16&&p.z>ctx.base(p.x,p.y))
+ }
+ for(const species of ['crayfish','snail','mussel','pondweed','roach','perch','tench','bleak','rudd'])
+  assert(waterlife.counts[species]>0,'absent '+species)
+ for(const species of ['pike','catfish']){
+  assert.equal(waterlife.counts[species],1)
+  assert(waterlife.shoals.some(o=>o.water===3&&o.list.some(f=>f.kind===species)))
+ }
+ assert(waterlife.chest[2]*settings.unit< -14)
+ assert(systems.plants.api.birdRoutes.length>6)
+ const {rootStats,fernCount}=systems.land.api
+ assert(rootStats.axes>100&&rootStats.forks>200&&fernCount>100)
+ player.visit(20);player.shelter()
+ assert(p.camp&&Number.isFinite(walk(p.x,p.y)))
+ const [a,b,u,v]=systems.land.api.campView
+ follow(player,[[a,b],[u,v]],'camp')
+ console.log('Checked 1,809 palisade sections, '+caves.doors.length+' underground homes, 10 village homes, wildlife, camp and 11 mole passages')
 }

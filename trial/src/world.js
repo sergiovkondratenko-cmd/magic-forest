@@ -1,3 +1,6 @@
+import {buildMole,buildMolehills} from './mole.js'
+import {buildAquatic} from './aquatic.js'
+import {buildCabin} from './interiors.js'
 import * as T from 'three'
 import * as geo from './geo.js'
 import {buildGround} from './ground.js'
@@ -13,7 +16,7 @@ export const groups={land:[35],homes:[1,2,4,5,6,7,15,22,23,25,26,27,32,33],bridg
 export function makeWorld(scene,settings,render=true){
  const systems={}
  const ctx={...geo,fog:scene.fog,scale:i=>settings.sizes[i]??1,
-   clear:(x,y,r)=>Object.values(systems).every(s=>s.solids.clear(x,y,r))}
+   clear:(x,y,r)=>Object.entries(systems).every(([key,s])=>['rabbit','mole','cabin','underground'].includes(key)||s.solids.clear(x,y,r))}
  function remove(name){
   if(!systems[name])return
   const {group,api}=systems[name]
@@ -28,12 +31,7 @@ export function makeWorld(scene,settings,render=true){
   })
   disposable.forEach(o=>o.dispose());scene.remove(group);delete systems[name]
  }
- function rebuild(what='all'){
-  Object.assign(ctx,settings,{base:geo.ground(settings.unit)})
-  const use=name=>what==='all'||name===what||what==='unit'&&name!=='ground'||
-    what==='land'&&name==='underground'||what==='homes'&&name==='rabbit'||name==='plants'&&['land','homes','bridges'].includes(what)
-  for(const name of Object.keys(systems))if(use(name))remove(name)
-  function make(name,build){
+ function make(name,build){
    const group=new T.Group(),shadows=[],solids=new geo.Solids()
    group.name=name;scene.add(group);systems[name]={group,shadows,solids}
    const result=build({...ctx,group,block:(x,y,r)=>solids.register(x,y,r),box:(...a)=>solids.register(...a),
@@ -42,6 +40,16 @@ export function makeWorld(scene,settings,render=true){
    indexSystem(name,systems[name])
    return result
   }
+ function closeCabin(){remove('cabin');ctx.cabin=null}
+ function openCabin(spec){
+  remove('cabin')
+  return ctx.cabin=make('cabin',c=>buildCabin(c,spec))
+ }
+ function rebuild(what='all'){
+  Object.assign(ctx,settings,{base:geo.ground(settings.unit)})
+  const use=name=>what==='all'||name===what||what==='unit'&&name!=='ground'||
+    what==='land'&&name==='underground'||what==='homes'&&['rabbit','mole','molehills','cabin'].includes(name)||name==='plants'&&['land','homes','bridges'].includes(what)
+  for(const name of Object.keys(systems))if(use(name))remove(name)
   if(render&&use('ground'))make('ground',buildGround)
   if(use('land')){
    const land=make('land',buildLandforms)
@@ -56,9 +64,12 @@ export function makeWorld(scene,settings,render=true){
     indexSystem('rabbit',systems.rabbit)
    }
   }
+  if(use('mole'))ctx.mole=make('mole',buildMole)
+  if(use('molehills'))ctx.hatches=make('molehills',buildMolehills)
   if(use('bridges'))make('bridges',buildBridges)
   if(use('plants'))make('plants',buildPlants)
   if(render&&what==='unit')systems.ground.api.updateBed(ctx.base)
+  if(use('aquatic'))ctx.waterlife=make('aquatic',c=>buildAquatic({...c,bedAt:systems.ground?.api.bedAt}))
   if(render)systems.ground.api.redraw(Object.values(systems))
  }
  function walk(x,y){
@@ -78,7 +89,9 @@ export function makeWorld(scene,settings,render=true){
   return Math.abs(p.y-90)<17&&Math.abs(p.z-ctx.caves.entry[2])<27&&p.x>893&&p.x<925
  }
  function support(x,y,p){
-  if(p.rabbit)return ctx.views.rabbit.walk(x,y)
+  if(p.cabin)return ctx.cabin.walk(x,y)
+  if(p.mole)return ctx.mole.walk(x,y)
+  if(p.rabbit)return ctx.views.rabbit.walk(x,y,p.z)
   if(portal(p))return x>=905?ctx.caves.walk(x,y):walk(x,y)
   return p.under?ctx.caves.walk(x,y):walk(x,y)
  }
@@ -89,20 +102,29 @@ export function makeWorld(scene,settings,render=true){
   }
   return [618.88,50.58,ctx.base(618.88,50.58)]
  }
- function update(camera,t,under=false,rabbit=false){
+ function update(camera,t,under=false,rabbit=false,mole=false,cabin=false){
   const {x,y,z}=camera.position
   const entrance=Math.abs(x-905)<100&&Math.abs(-z-90)<85&&Math.abs(y-ctx.caves.entry[2])<80
   for(const key in systems){
-   systems[key].group.visible=rabbit?key==='rabbit':key==='rabbit'?false:
+   const privateRoom=rabbit?'rabbit':mole?'mole':cabin?'cabin':''
+   systems[key].group.visible=privateRoom?key===privateRoom:['rabbit','mole','cabin'].includes(key)?false:
     key==='underground'?under||entrance:!under||key==='land'&&entrance
   }
-  if(rabbit)return
+  if(rabbit)return ctx.views.rabbit.update?.(camera,t)
+  if(mole)return ctx.mole.update?.(camera,t)
+  if(cabin)return ctx.cabin.update(camera,t)
   if(under||entrance)ctx.caves.update?.(camera,t)
   if(!under){
-   systems.ground.api.update(t)
+   systems.ground?.api.update(t)
+   systems.land.api.update?.(camera,t)
+   ctx.waterlife.update(camera,t)
+   ctx.views.update?.(camera,t)
+   ctx.views.lodge.update?.(camera,t)
+   ctx.hatches.update?.(camera,t)
+   systems.homes.group.userData.updateDens?.(camera,t)
    systems.plants.api?.update?.(camera,t)
   }
  }
  rebuild()
- return {settings,systems,ctx,walk,support,portal,nearest,update,rebuild,blocked:makeSweep(systems)}
+ return {settings,systems,ctx,openCabin,closeCabin,walk,support,portal,nearest,update,rebuild,blocked:makeSweep(systems)}
 }

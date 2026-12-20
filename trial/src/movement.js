@@ -2,13 +2,13 @@ import {sites, W, H, X0, Y0, layers} from './geo.js'
 
 export const clamp=(value,lo,hi)=>Math.min(hi,Math.max(lo,value))
 export function createWalker(world){
- const state={x:0,y:0,z:0,yaw:0,pitch:0,flight:true,selected:0,under:false,rabbit:false}
+ const state={x:0,y:0,z:0,yaw:0,pitch:0,flight:true,selected:0,under:false,rabbit:false,mole:false,cabin:null}
  const eye=()=>1.10/world.settings.unit
  const waterline=()=>.18/world.settings.unit
  const swimming=h=>h+eye()<waterline()
  const bed=(x,y,h)=>Math.max(h,world.systems.ground?.api.bedAt(x,y)??h)
- const inside=()=>state.under||state.rabbit
- const hit=(a,b)=>world.blocked(a,b,.08/world.settings.unit,state.under,state.rabbit)
+ const inside=()=>!!(state.under||state.rabbit||state.mole||state.cabin)
+ const hit=(a,b)=>world.blocked(a,b,.08/world.settings.unit,state.under,state.rabbit,state.mole,state.cabin)
  const eyes=(x,y,h,z)=>{
   if(inside())return {x,y,z:h+eye(),swim:false}
   const floor=h<0?bed(x,y,h):h,swim=swimming(floor)
@@ -19,7 +19,8 @@ export function createWalker(world){
   Object.assign(state,eyes(x,y,h,z))
  }
  function pose(x,y,tx,ty,pitch=0,height=0,id=0){
-  state.under=state.rabbit=false
+  if(state.cabin)world.closeCabin()
+  state.under=state.rabbit=state.mole=state.camp=false;state.cabin=null;state.fish=0
   if(!height){
    const [a,b,h]=world.nearest(x,y)
    x=a;y=b;settle(x,y,h)
@@ -46,10 +47,12 @@ export function createWalker(world){
  function dive(){pose(...world.ctx.views.lodge.dive,7)}
  function chamber(view,rabbit=false){
   const [x,y,u,v,pitch]=view
-  const h=(rabbit?world.ctx.views.rabbit:world.ctx.caves).walk(x,y)
+  const home=world.ctx.views.rabbit
+  const h=rabbit?home.walk(x,y,view===home.lowerView?home.levels[1]:undefined):world.ctx.caves.walk(x,y)
   if(h===null)return false
+  if(state.cabin)world.closeCabin()
   Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:rabbit?26:35,
-    swim:false,under:!rabbit,rabbit,other:false,anchor:null})
+    swim:false,under:!rabbit,rabbit,mole:false,cabin:null,other:false,anchor:null})
   return true
  }
  function room(label){
@@ -57,9 +60,92 @@ export function createWalker(world){
   if(!o)return false
   return chamber(caves.views[label]??[o.x,o.y,o.x+9,o.y+27,.05,0])
  }
+ function enterMole(label){
+  const network=world.ctx.mole
+  const [x,y,u,v,pitch]=network.views[label]||network.view
+  const h=network.walk(x,y)
+  if(!Number.isFinite(h))return false
+  if(state.cabin)world.closeCabin()
+  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:27,
+    swim:false,under:false,rabbit:false,mole:true,cabin:null,other:false,anchor:null})
+  return true
+ }
+ function hatch(){
+  if(state.mole)return world.ctx.mole.exitAt(state.x,state.y,true)
+  if(inside()||Math.abs(state.z-world.ctx.base(state.x,state.y))>eye()+7)return 0
+  return world.ctx.mole.exitAt(state.x,state.y,false)
+ }
+ function nearestDoor(doors,max){
+  let best=null
+  for(const door of doors){
+   const d=Math.hypot(door.tx-state.x,door.ty-state.y,door.z+eye()-state.z)
+   if(d<max){best=door;max=d}
+  }
+  return best
+ }
+ function doorway(){
+  const {selected:id,under,x,y,z}=state,{views,caves}=world.ctx
+  if(under){
+   const d=nearestDoor(caves.doors,12)
+   if(d)return {site:35,door:d}
+   return null
+  }
+  const d=nearestDoor(views.villageDoors,[4,6].includes(id)?65:13)
+  if(d)return {site:4,door:d}
+  for(const site of [2,22,32,33]){
+   const door=views.houseDoors[site]
+   const [a,b]=sites[site],h=world.ctx.base(a,b)+(site===22?49.5*world.ctx.scale(23):0)
+   if(id===site||site===2&&id===1||site===22&&id===23||
+    (door?nearestDoor([door],14):Math.hypot(x-a,y-b,z-h-eye())<17))return {site,door}
+  }
+  return null
+ }
+ function house(spec){
+  if(!spec)return false
+  const cabin=world.openCabin(spec)
+  const [x,y,u,v,pitch]=cabin.view
+  const h=cabin.walk(x,y)
+  if(!Number.isFinite(h))throw Error('У входа в дом нет пола')
+  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:spec.site,
+    swim:false,under:false,rabbit:false,mole:false,cabin:spec,other:false,anchor:null})
+  return true
+ }
+ function cottage(index){return house({site:4,door:world.ctx.views.villageDoors[index]})}
  function shelter(){
+  if(state.cabin){
+   const {site,door}=state.cabin
+   if(site===35)return chamber([door.x,door.y,door.tx,door.ty,.015,0])
+   if(door)return pose(door.x,door.y,door.tx,door.ty,.035,0,site)
+   return visit(site)
+  }
   if(state.rabbit){visit(26);return}
-  if(state.under){pose(...world.systems.land.api.caveView,35);state.other=true;return}
+  const exit=hatch()
+  if(state.mole){
+   const id=exit||27
+   pose(...world.ctx.mole.exits[id].outside,id)
+   world.ctx.hatches.open(id)
+   return
+  }
+  const d=doorway()
+  if(state.under){
+   if(d)return house(d)
+   pose(...world.systems.land.api.caveView,35);state.other=true;return
+  }
+  if(exit||state.selected===27)return enterMole(world.ctx.mole.exits[exit||27].room.name)
+  if(d)return house(d)
+  if(state.selected===3){
+   const stage=state.fish
+   if(stage===2)return visit(3)
+   // Two broadside views, both well away from the hidden cache.
+   if(!stage)pose(758,1092,772,1091,-.42,-17.1/world.settings.unit,3)
+   else pose(550,1132,563,1133,-.32,-18/world.settings.unit,3)
+   state.fish=stage+1
+   return
+  }
+  if(state.selected===20){
+   if(state.camp)return visit(20)
+   pose(...world.systems.land.api.campView,20);state.camp=true;return
+  }
   if(state.selected===7){
    if(inLodge())visit(7)
    else pose(...world.ctx.views.lodge.inside,7)
@@ -74,7 +160,15 @@ export function createWalker(world){
  }
  function extraLabel(){
   if(state.rabbit)return 'К дверце'
+  if(state.cabin)return state.cabin.site===35?'Обратно в зал':'Выйти наружу'
+  const exit=hatch()
+  if(state.mole)return exit===33?'Открыть потайной люк':exit===28?'Выйти в сад':exit?'Выйти в лес':'К главному выходу'
+  if(exit||state.selected===27)return 'В нору Крота'
+  const d=doorway()
+  if(d)return d.door?'Войти · '+d.door.name:d.site===22?'В дупло':'В землянку'
   if(state.under)return 'К выходу'
+  if(state.selected===3)return ['К сому','К щуке','Над озером'][state.fish]
+  if(state.selected===20)return state.camp?'К трещине':'Лагерь отшельника'
   if(state.selected===7)return inLodge()?'На берег':'Внутрь хатки'
   if(state.selected===35)return 'В подземелье'
   if([25,26].includes(state.selected)||world.ctx.views.rabbit?.outside?.(state.x,state.y))return 'Войти в нору'
@@ -83,8 +177,13 @@ export function createWalker(world){
  // Second angles reveal the vertical position of each feature. Walking
  // remains available from the original inspection point.
  const angles={
+  25:['Ворона и Сорока','К пню',()=>world.systems.plants.api.birdView],
+  9:['Увидеть рыб','На берег',()=>world.ctx.waterlife.views[9]],
+  11:['Под воду','Над ручьём',()=>world.ctx.waterlife.views[11]],
+  17:['Под воду','На берег',()=>world.ctx.waterlife.views[17]],
   2:['К началу тропы','К норе',()=>[122,919,109,947,-.16,0]],
   3:['К воде','Над озером',()=>[408.91,1109.47,437,1107,-.40,0]],
+  6:['Со стороны озера','За частокол',()=>[757,1123,674,1050,-.151,93]],
   5:['С большой дороги','К воротам',()=>[1003,956,980,946,.35,0]],
   7:['Под воду','На берег'],
   8:['Вблизи','Вся дамба',()=>[1221,833,1194,844,-.28,10]],
@@ -101,13 +200,20 @@ export function createWalker(world){
  }
  function otherView(){
   const id=state.selected
+  if(state.rabbit){
+   const home=world.ctx.views.rabbit
+   chamber(state.z-eye()<(home.levels[0]+home.levels[1])/2?home.view:home.lowerView,true)
+   return
+  }
   if(!angles[id])return
   if(state.other){visit(id);return}
   if(id===7)dive()
   else pose(...angles[id][2](),id)
   state.other=true
  }
- function angleLabel(){return inside()?'':angles[state.selected]?.[state.other?1:0]||''}
+ function angleLabel(){
+  if(state.rabbit){const [a,b]=world.ctx.views.rabbit.levels;return state.z-eye()<(a+b)/2?'Наверх':'На нижний этаж'}
+  return inside()?'':angles[state.selected]?.[state.other?1:0]||''}
  function overview(){pose(55,683,760,578,-.013,296)}
  function top(aspect,fov){
   const z=Math.max(H-Y0,(W-X0)/aspect)*.55/Math.tan(fov*Math.PI/360)+955*world.settings.relief
@@ -134,6 +240,8 @@ export function createWalker(world){
   if(!inside())state.z=Math.max(z,bed(state.x,state.y,world.ctx.base(state.x,state.y))+1.15)
  }
  function boundary(q){
+  if(state.cabin)return world.ctx.cabin.contains(q.x,q.y,q.z)
+  if(state.mole)return world.ctx.mole.contains(q.x,q.y,q.z)
   if(state.rabbit)return world.ctx.views.rabbit.contains(q.x,q.y,q.z)
   if(world.portal(q)&&world.portal(state)){
    if(q.x>=905&&!world.ctx.caves.contains(q.x,q.y,q.z))return false
@@ -203,6 +311,8 @@ export function createWalker(world){
   }
  }
  function place(){
+  if(state.cabin)return state.cabin.site
+  if(state.mole)return 27
   if(state.under)return 35
   if(state.rabbit)return 26
   if(state.selected)return state.selected
@@ -216,5 +326,5 @@ export function createWalker(world){
   return id
  }
  overview()
- return {state,mode,step,settle,room,shelter,extraLabel,limitAltitude,visit,dive,otherView,angleLabel,place,overview,top,eye}
+ return {state,mode,step,settle,room,cottage,enterMole,inside,house,shelter,extraLabel,limitAltitude,visit,dive,otherView,angleLabel,place,overview,top,eye}
 }

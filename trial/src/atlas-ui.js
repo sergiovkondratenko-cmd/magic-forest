@@ -35,7 +35,15 @@ function baseMap(){
 // underground plan. Markers follow room centres, not the camera poses.
 const surface=(x,y)=>[x-X0,H-y]
 const deep=(x,y)=>[(x-754)*2.5,(704-y)*2.5]
-function caveMap(caves){
+const mole=(x,y)=>[(x-645)*2.92,(587-y)*2.92]
+const village=(x,y)=>[(x-480)*4.5,(1182-y)*4.5]
+function villageMap(base){
+ const c=document.createElement('canvas');c.width=width;c.height=height
+ const g=c.getContext('2d'),[x,y]=surface(480,1182)
+ g.drawImage(base,x,y,width/4.5,height/4.5,0,0,width,height)
+ return c
+}
+function caveMap(caves,project=deep){
  const map=document.createElement('canvas')
  map.width=width;map.height=height
  const g=map.getContext('2d'),rand=rng(776)
@@ -49,16 +57,16 @@ function caveMap(caves){
   g.strokeStyle=tone;g.lineWidth=size
   for(const route of caves.routes){
    g.beginPath()
-   for(const [x,y] of route)g.lineTo(...deep(x,y))
+   for(const [x,y] of route)g.lineTo(...project(x,y))
    g.stroke()
   }
   for(const {x,y,r,type} of caves.rooms){
-   g.beginPath();g.arc(...deep(x,y),r*2.5+size*.41-14,0,Math.PI*2)
+   g.beginPath();g.arc(...project(x,y),r*2.5+size*.41-14,0,Math.PI*2)
    g.fillStyle=size!==30?tone:type==='pool'?'#357d86':type==='town'?'#aa6c33':type==='mine'?'#554252':tone
    g.fill()
   }
  }
- const [x,y]=deep(...caves.entry)
+ const [x,y]=project(...caves.entry)
  g.fillStyle='#ffe1a9';g.font='bold 38px Georgia';g.textAlign='right'
  g.fillText('Вход  ›',x-12,y+13)
  return map
@@ -87,28 +95,35 @@ function separate(buttons){
 }
 export function initAtlas(player,go,world,enter){
  const map=baseMap(),mini=$('radar').getContext('2d'),panel=$('paper').getContext('2d')
- const caves=world.ctx.caves,below=caveMap(caves)
- let deepView=false,prev=''
- function choose(subterranean){
-  deepView=!!subterranean
-  $('mapTitle').textContent=deepView?'Пещера Гномов':'Карта Леса'
-  $('surfaceMap').classList.toggle('active',!deepView)
-  $('deepMap').classList.toggle('active',deepView)
-  $('query').placeholder=deepView?'Найти зал…':'Найти место…'
+ const drawings={surface:map,village:villageMap(map),deep:caveMap(world.ctx.caves),mole:caveMap(world.ctx.mole,mole)}
+ const titles={surface:'Карта Леса',village:'Деревенька гномов',deep:'Пещера Гномов',mole:'Нора Крота'}
+ const projection={surface,village,deep,mole}
+ let layer='surface',prev=''
+ function choose(mode){
+  layer=mode||'surface'
+  const project=projection[layer]
+  $('mapTitle').textContent=titles[layer]
+  for(const key in titles){
+   const tab=$(key+'Map')
+   tab.classList.toggle('active',key===layer)
+   tab.setAttribute('aria-pressed',key===layer)
+  }
+  $('query').placeholder=layer==='surface'?'Найти место…':layer==='village'?'Найти дом…':'Найти помещение…'
   $('query').value=''
   $('places').replaceChildren();$('spots').replaceChildren()
-  $('above').textContent=deepView?'К выходу':'Строго сверху'
-  const locations=deepView?caves.rooms.map(({x,y,name},i)=>[i+1,name,deep(x,y)]):
-    Object.entries(names).map(([id,name])=>[+id,name,surface(...sites[id])])
+  $('above').textContent={deep:'К выходу',mole:'В лес',village:'На улицу',surface:'Строго сверху'}[layer]
+  const locations=layer==='surface'?Object.entries(names).map(([id,name])=>[+id,name,surface(...sites[id])]):
+   layer==='village'?world.ctx.views.villageDoors.map(({name,id,tx,ty,front})=>[id,name,village(tx,ty+front*12)]):
+   (layer==='deep'?world.ctx.caves:world.ctx.mole).rooms.map(({x,y,name},i)=>[i+1,name,project(x,y)])
   for(const [id,name,[x,y]] of locations){
    const btn=document.createElement('button'),marker=document.createElement('button'),tag=document.createElement('b')
    tag.textContent=String(id).padStart(2,'0');btn.append(tag,name)
    btn.dataset.name=name.toLocaleLowerCase('ru')
    marker.textContent=id;marker.title=name
-   btn.onclick=marker.onclick=deepView?()=>enter(name):()=>go(id)
+   btn.onclick=marker.onclick=layer==='surface'?()=>go(id):()=>enter(name,layer,id-1)
    marker.setAttribute('aria-label',id+' · '+name)
    marker.dataset.x=x/width;marker.dataset.y=y/height
-   if(deepView)marker.className='cave'
+   marker.className=layer==='deep'?'cave':layer
    $('places').append(btn);$('spots').append(marker)
   }
   if($('atlas').open)redraw()
@@ -117,30 +132,33 @@ export function initAtlas(player,go,world,enter){
   const term=$('query').value.trim().toLocaleLowerCase('ru')
   for(const b of $('places').children)b.hidden=!b.dataset.name.includes(term)&&!b.firstChild.textContent.includes(term)
  }
- $('surfaceMap').onclick=()=>choose(false);$('deepMap').onclick=()=>choose(true)
+ for(const key in titles)$(key+'Map').onclick=()=>choose(key)
  function marker(ctx,x,y,r){
   ctx.save();ctx.translate(x,y);ctx.rotate(player.state.yaw)
   ctx.beginPath();ctx.moveTo(0,-r);ctx.lineTo(r*.63,r*.83);ctx.lineTo(0,r*.53);ctx.lineTo(-r*.63,r*.83);ctx.closePath()
   ctx.fillStyle='#d24b25';ctx.strokeStyle='#fff8d7';ctx.lineWidth=r*.21;ctx.stroke();ctx.fill();ctx.restore()
  }
  function redraw(){
-  const {x,y,yaw,flight,under,rabbit}=player.state
-  const location=under?caves.rooms.findIndex(o=>Math.hypot(o.x-x,o.y-y)<o.r+1):-1
-  const current=under?location+1:player.place()
-  $('location').textContent=under?(caves.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
-  const [px,py]=under?deep(x,y):surface(x,y)
+  const {x,y,yaw,flight,under,rabbit,cabin,mole:inMole}=player.state
+  const here=inMole?'mole':under||cabin?.site===35?'deep':cabin?.site===4?'village':'surface'
+  const network=here==='deep'?world.ctx.caves:inMole?world.ctx.mole:null
+  const location=network?.rooms.findIndex(o=>Math.hypot(o.x-x,o.y-y)<o.r+1)
+  const current=network?location+1:here==='village'?cabin.door.id:player.place()
+  $('location').textContent=cabin?world.ctx.cabin.name:network?(network.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
+  const [px,py]=projection[here](x,y)
   if($('atlas').open){
-   panel.drawImage(deepView?below:map,0,0)
-   if(deepView===under)marker(panel,px,py,43)
-   for(const b of $('spots').children)b.classList.toggle('selected',deepView===under&&+b.textContent===current)
+   panel.drawImage(drawings[layer],0,0)
+   if(layer===here)marker(panel,px,py,43)
+   else if(layer==='surface'&&here==='village'||layer==='village'&&here==='surface')marker(panel,...projection[layer](x,y),43)
+   for(const b of $('spots').children)b.classList.toggle('selected',layer===here&&+b.textContent===current)
    separate([...$('spots').children])
   }
-  const key=[Math.round(x),Math.round(y),Math.round(yaw*100),flight,under,rabbit].join()
+  const key=[Math.round(x),Math.round(y),Math.round(yaw*100),flight,here,rabbit].join()
   if(prev===key)return
   prev=key
-  const z=under?.57:flight?.48:1.08
+  const z=network?.57:here==='village'?.31:flight?.48:1.08
   mini.fillStyle=under?'#25272e':'#ebe1ba';mini.fillRect(0,0,360,360)
-  mini.drawImage(under?below:map,180-px*z,180-py*z,width*z,height*z)
+  mini.drawImage(drawings[here],180-px*z,180-py*z,width*z,height*z)
   mini.save();mini.translate(180,180);mini.rotate(yaw)
   const grad=mini.createRadialGradient(0,0,10,0,0,158)
   grad.addColorStop(0,'#fffbe39c');grad.addColorStop(1,'#fffbe300')
@@ -148,7 +166,8 @@ export function initAtlas(player,go,world,enter){
   marker(mini,180,180,28)
  }
  redraw.choose=choose
- redraw.deep=()=>deepView
+ redraw.deep=()=>layer==='deep'
+ redraw.mode=()=>layer
  new ResizeObserver(()=>{if($('atlas').open)redraw()}).observe($('chart'))
  choose(false)
  return redraw

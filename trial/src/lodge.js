@@ -232,6 +232,8 @@ export function buildLodge(c){
     face(p,b,offset(p,cos(a)*.17,sin(a)*.17,.079),tint)
     face(q,p,offset(q,cos(a)*.17,sin(a)*.17,.079),tint)
   }
+  const beaver={p:[],c:[]}
+  batch=beaver
   const P=(u,v,z)=>V(cx+u,cv+v,cz+1.11+s*z)
   const animal=(u,v,z,a,b,h,col,n=10,rings=7,tilt=0)=>bean(P(u,v,z),a,b,h*s,col,n,rings,.016,tilt)
   animal(-2.07,-1.84,.24,.72,1.8,.25,'#3b2c26',12,5,-.65)
@@ -323,15 +325,22 @@ export function buildLodge(c){
       limb(a,offset(a,.08,.03,1.2),.143,.11,'#713b20')
     }
   }
-  for(const [meshData,label] of [[earth,'Хатка у воды'],[wood,'Ветки и коряги'],[den,'Жилая камера'],[soft,'Прибрежная поросль']]){
+  let resident
+  for(const [meshData,label] of [[beaver,'Бобр'],[earth,'Хатка у воды'],[wood,'Ветки и коряги'],[den,'Жилая камера'],[soft,'Прибрежная поросль']]){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(meshData.p,3))
     g.setAttribute('color',new T.Float32BufferAttribute(meshData.c,3))
     g.computeVertexNormals()
-    g.rotateY(yaw).translate(x,0,-y)
+    if(meshData===beaver)g.translate(-cx*s,-cz-1.19,-cv*s)
+    else g.rotateY(yaw).translate(x,0,-y)
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
     const mesh=new T.Mesh(g,mat)
     mesh.name=label
+    if(meshData===beaver){
+      const [u,v]=plan(cx,cv)
+      mesh.position.set(u,cz+1.19,-v)
+      mesh.rotation.y=yaw;resident=mesh
+    }
     if(meshData===soft)mesh.userData.foliage=true
     c.group.add(mesh)
   }
@@ -368,5 +377,11 @@ export function buildLodge(c){
   const view=[...plan(-34,-25),x,y,-.066,13*s+3]
   const dive=[...plan(0,39),...plan(0,25),.04,launch]
   const inside=[...plan(1.8,2),...plan(-4,-7),-.18,0]
-  return {view,dive,inside,walk,route,opening,ceiling}
+  function update(camera,t){
+    if(camera.position.distanceToSquared(resident.position)>85*85)return
+    resident.scale.y=1+.018*sin(t*3.54)
+    resident.rotation.y=yaw+.185*sin(t*.72)
+    resident.rotation.x=.047*sin(t*4.6)+.039*cos(t*6.75)
+  }
+  return {view,dive,inside,walk,route,opening,ceiling,update}
 }

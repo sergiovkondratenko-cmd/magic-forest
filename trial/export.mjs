@@ -92,7 +92,10 @@ for(const [i,access] of land.api.access.entries()){
 const stream=layers.water.find(f=>+f.properties.link===11).properties.centerline
 line('stream_axis',11,stream.map(([x,y])=>[x,y,ctx.base(x,y)]),{water_z:0})
 line('interior_route',7,lodge.route,{z_reference:'eye',opening_xyz:lodge.opening})
-line('interior_route',26,rabbit.route,{z_reference:'floor',entry_xyz:rabbit.entry})
+// The family walk doubles back to the stairs. Preserve the 3D path in
+// four consecutive simple segments so that 2D GIS readers see no overlaps.
+for(const [i,[from,to]] of [[0,5],[5,9],[9,11],[11,rabbit.route.length-1]].entries())
+ line('interior_route',26,rabbit.route.slice(from,to+1),{z_reference:'floor',entry_xyz:rabbit.entry,sequence:i+1})
 // Sample the actual parametric envelopes using the same spatial queries as
 // the controller. Both shapes are star-shaped around their support point.
 function envelope(id,center,floor_z,inside,attrs){
@@ -115,8 +118,33 @@ envelope(7,sites[7],lodge.walk(...sites[7]),(x,y)=>Number.isFinite(lodge.ceiling
  floor_xyz:lodge.route.map(([x,y])=>[x,y,lodge.walk(x,y)??ctx.base(x,y)])
 })
 add('frame',0,'Polygon',[[[X0,Y0],[W,Y0],[W,H],[X0,H],[X0,Y0]]],{width_m:(W-X0)*unit,height_m:(H-Y0)*unit})
+const {mole,hatches,views,waterlife}=ctx
+const {residents,facilities,wallHeight,floor:crest}=views.village
+for(const [i,room] of mole.rooms.entries()){
+ const {name,type,x,y,z,r,h,exit}=room
+ footprint('mole_room',27,a=>[x+r*Math.cos(a),y+r*Math.sin(a),z],
+  {name,kind:type,room_no:i+1,exit_site:exit||0,floor_z:z,vault_z:z+h,radius:r})
+}
+const moleRoom=([x,y])=>mole.rooms.findIndex(o=>Math.hypot(o.x-x,o.y-y)<.01)+1
+for(const [i,path] of mole.routes.entries()){
+ const from=moleRoom(path[0]),to=moleRoom(path.at(-1))
+ assert(from>0&&to>0&&from!==to)
+ line('mole_tunnel',27,path,{tunnel_no:i+1,from_node:from,to_node:to})
+}
+for(const {x,y,room,id} of Object.values(mole.exits)){
+ add('mole_exit',id,'Point',[x,y,ctx.base(x,y)],{name:room.name,floor_z:room.z,outward_hatch:id===33?1:0})
+}
+for(const pt of hatches.heaps)add('molehill',27,'Point',pt)
+for(const {x,y,name} of facilities)add('village_work',4,'Point',[x,y,crest],{name})
+for(const {x,y,role,task} of residents)add('villager',4,'Point',[x,y,crest],{role,task})
+for(const [site,doors] of [[4,views.villageDoors],[35,caves.doors],[32,[views.houseDoors[32]]],[33,[views.houseDoors[33]]]]){
+ for(const {id,name,tx,ty,x,y,z,hall} of doors)add('door',site,'Point',[tx,ty,z],{local_no:id,name,hall:hall||'',landing_xyz:[x,y,z]})
+}
+for(const [i,z] of rabbit.levels.entries())add('rabbit_floor',26,'Point',[...sites[25],z],{level:i+1})
+const [,,hutX,hutY]=land.api.campView
+add('hermitage',20,'Point',[hutX,hutY,land.api.walk(hutX,hutY)??hillBase],{kind:'camp',view:land.api.campView})
 const doc={
- type:'FeatureCollection',version:'3D-04',parent:'atlas-02',width:W-X0,height:H-Y0,
+ type:'FeatureCollection',version:'3D-05',parent:'atlas-02',width:W-X0,height:H-Y0,
  bounds:[X0,Y0,W,H],
  coordinates:'Локальные единицы атласа. X вправо, Y к верхнему краю карты, Z вверх. Уровень воды равен нулю. Поля с суффиксом _m заданы в метрах.',
  heights:'Сечения трещины и параметры конусов заданы от подошвы холма. В слое site поле ground_z означает базовый рельеф или дно, deck_z — настил, rock_z — поверхность скалы, floor_z — пол. Высоты rise, sill_height и tree_height отсчитываются от земли. В слое vegetation поле root_z означает абсолютную отметку корней. В слое rock поле ascent задаёт опорные точки уступов с относительными высотами, climb_xyz — их фактический профиль от уровня воды.',
@@ -125,6 +153,9 @@ const doc={
  profiles:'В stream_axis записан профиль дна. Подходы approach заданы по поверхности. Слой den описывает проекции оболочек норы и хатки с отметками пола в центре. В interior_route поле z_reference указывает, дана высота камеры (eye) или пола (floor).',
  metres_per_unit:unit,hill_base_z:hillBase,defaults:settings,
  // Totals include procedural instances outside the surveyed vegetation layer.
+ village:{crest_z:crest,palisade_height_m:wallHeight*unit,houses:views.villageDoors.length,residents:residents.length},
+ wildlife:{fish_and_littoral:waterlife.counts,bird_routes:plants.api.birdRoutes.length},
+ hill_interior:{roots:land.api.rootStats,ferns:land.api.fernCount},
  botany:plants.api.botany,
  planting:{summit_pines:plants.api.summitPines,outer_trees:plants.api.outerTrees,lower_trees:plants.api.lowerTrees},
  features:[...features,...points]

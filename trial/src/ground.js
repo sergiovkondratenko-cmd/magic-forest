@@ -1,3 +1,4 @@
+import {grassPhoto} from './photos.js'
 import * as T from 'three'
 import Delaunator from 'delaunator'
 import {W,H,X0,Y0,shore,layers,rng,smooth} from './geo.js'
@@ -157,6 +158,16 @@ function makeGround(c,map,ao,time){
  // Long Lake has the steepest banks. Resolve its basin separately.
  for(let x=375;x<887;x+=1.25)for(let y=1072;y<1153;y+=1.25)
   if(shore(x,y)<1)pts.push([x,y])
+ // Keep the visible crest sampled at the palisade itself, including corners.
+ for(const f of layers.fence){
+  const path=f.geometry.coordinates
+  for(let i=1;i<path.length;i++){
+   const [x,y]=path[i-1],dx=path[i][0]-x,dy=path[i][1]-y,d=Math.hypot(dx,dy)
+   if(!d)continue
+   for(let k=0;k<=Math.ceil(d);k++)for(const t of [0,-2,2,-5,5])
+    pts.push([x+dx*k/Math.ceil(d)-dy*t/d,y+dy*k/Math.ceil(d)+dx*t/d])
+  }
+ }
  for(const f of layers.bed)pts.push(f.geometry.coordinates)
  // The atlas is clipped at its borders. Outside it, the last samples
  // taper to the colour of the mist, without adding new playable areas.
@@ -177,18 +188,31 @@ function makeGround(c,map,ao,time){
   s.uniforms.ao={value:ao}
   s.uniforms.ripples=time
   s.uniforms.soil={value:soil}
+  s.uniforms.grassTile={value:grassPhoto}
   s.vertexShader='varying float elevation;\n'+s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nelevation=position.y;')
-  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D soil; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+  s.fragmentShader='varying float elevation; uniform float ripples; uniform sampler2D soil; uniform sampler2D grassTile; uniform sampler2D ao;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    vec2 p=vMapUv*${glPair(width,height)}+${glPair(X0,Y0)};
    float grass=smoothstep(-.03,.13,diffuseColor.g-diffuseColor.r);
-   vec3 grain=texture2D(soil,p/17.).rgb-.5;
+   // Vertical lake banks need a separate texture axis.
+   vec2 grainUV=p+vec2(.24,.78)*elevation;
+   vec3 grain=texture2D(soil,grainUV/17.).rgb-.5;
    vec3 scatter=texture2D(soil,mat2(.66,-.75,.75,.66)*p/41.).rgb-.5;
    float litter=grass*(grain.r*.8+scatter.r*.45);
    float earth=(1.-grass)*(grain.g*.92+scatter.g*.51+grain.b*.17);
    diffuseColor.rgb*=1.+(litter+earth)*(1.-smoothstep(20.,145.,vViewPosition.z));
+   vec2 turf=grainUV/13.8+scatter.xy*.028;
+   vec3 moss=texture2D(grassTile,turf).rgb;
+   vec3 pasture=texture2D(grassTile,mat2(.6,.8,-.8,.6)*p/24.0).rgb;
+   float damp=smoothstep(.2,2.8,elevation);
+   float rich=grass*damp*(.65+.35*smoothstep(-.2,.13,scatter.b));
+   vec3 leafbed=mix(moss,pasture,.26);
+   vec3 lightFalloff=clamp(leafbed*vec3(2.9,2.7,5.0),.13,2.15);
+   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*lightFalloff*.61+leafbed*.38,rich);
    vec4 tint=texture2D(ao,vMapUv);
    diffuseColor.rgb=mix(diffuseColor.rgb,tint.rgb,tint.a*.78);
    if(elevation<0.){
+    vec3 gravel=texture2D(grassTile,grainUV/9.).rgb;
+    diffuseColor.rgb*=.58+vec3(.93,.84,.84)*(gravel.r+gravel.g);
     float t=ripples*.68;
     vec2 q=.88*p+sin(p.yx*.39+vec2(t,-t));
     float lens=abs(sin(q.x+.6*sin(q.y+t))+sin(q.y-t+.7*cos(q.x*.47-t)));

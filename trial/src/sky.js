@@ -13,7 +13,8 @@ export function sky(scene){
  sun.shadow.camera.updateProjectionMatrix()
  sun.shadow.normalBias=.36
  sun.shadow.bias=-.00028
- scene.add(sun,new T.HemisphereLight(0xfffdf8,0xcab9b8,1.41))
+ const fill=new T.HemisphereLight(0xfffdf8,0xcab9b8,1.41)
+ scene.add(sun,fill)
  const mat=new T.ShaderMaterial({side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 dir;
  void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -35,7 +36,11 @@ export function sky(scene){
  }`})
  const sky=new T.Mesh(new T.SphereGeometry(6400,42,22),mat);sky.renderOrder=-9;scene.add(sky)
  const deep=new T.Color(0x0e384c)
- return (cam,underground=false)=>{
+ return (cam,underground=false,cabin=false)=>{
+  // A roof blocks direct sunlight. Only warm indirect light and the two
+  // local sources illuminate occupied interiors.
+  sun.intensity=cabin?.24:2.38
+  fill.intensity=cabin?.83:1.41
   sky.visible=!underground
   if(underground){
    scene.background.set(0x201824)

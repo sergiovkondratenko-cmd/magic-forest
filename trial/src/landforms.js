@@ -1,3 +1,5 @@
+import {buildHermitage} from './hermitage.js'
+import {slatePhoto} from './photos.js'
 import Delaunator from 'delaunator'
 import {pineLitter} from './mycelium.js'
 import * as THREE from 'three';
@@ -81,10 +83,25 @@ function slate(c){
   material.addEventListener('dispose',()=>tex.dispose());
   material.onBeforeCompile=shader=>{
     shader.uniforms.slate={value:tex};
+    shader.uniforms.faultTile={value:slatePhoto??tex};
     const vary='varying vec3 outcrop; varying vec3 stoneNormal;\n';
     shader.vertexShader=vary+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\noutcrop=position; stoneNormal=normal;');
+    // A high ridge catches blue skylight. Uniform cream fog on distant
+    // peaks used to cut opaque triangular shapes into the sky at Long Lake.
+    shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+      #ifdef USE_FOG
+       float distanceMist=smoothstep(fogNear,fogFar,vFogDepth);
+       float ridgeLight=smoothstep(0.,.48,normalize(outcrop-cameraPosition).y);
+       vec3 haze=mix(fogColor,vec3(.58,.78,.90),ridgeLight);
+       float ridge=smoothstep(18.,155.,outcrop.y)*smoothstep(0.,12.,cameraPosition.y+12.);
+       gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,distanceMist*(1.-.32*ridge));
+      #endif`);
     shader.fragmentShader=vary+`uniform sampler2D slate;
+      uniform sampler2D faultTile;
+      vec3 litStone(vec3 p,vec3 w){
+        return texture2D(faultTile,p.zy).rgb*w.x+texture2D(faultTile,p.xz).rgb*w.y+texture2D(faultTile,p.xy).rgb*w.z;
+      }
       vec4 rockSample(vec3 p,vec3 w){
         return texture2D(slate,p.zy)*w.x+texture2D(slate,p.xz)*w.y+texture2D(slate,p.xy)*w.z;
       }
@@ -95,7 +112,11 @@ function slate(c){
       p.y+=.21*p.x-.14*p.z;
       vec4 slab=rockSample(p*vec3(.017,.006,.015),w);
       vec4 grit=rockSample(p*vec3(.066,.097,.074),w);
-      vec3 rockShade=diffuseColor.rgb;
+      // AmbientCG Rock023, sampled in linear light. The horizontal seams in the
+      // photographic tile follow tilted strata on the cliff and the ledge.
+      vec3 stone=litStone(p*.049+vec3(.018*slab.r),w);
+      float crack=dot(stone,vec3(.29,.62,.09));
+      vec3 rockShade=diffuseColor.rgb*(.095+4.2*stone);
       float seam=slab.b+.61*grit.b;
       float mineral=.67*slab.r+.33*grit.r;
       float weather=.68*grit.g+.32*slab.g;
@@ -107,7 +128,7 @@ function slate(c){
       diffuseColor.rgb=rockShade*(.32+1.69*detail)*max(.4,1.-.54*seam);
     `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       // Derivatives of the same height field give relief along dark joints.
-      float rockHeight=.081*detail-.032*seam;
+      float rockHeight=.081*detail-.032*seam+.18*crack;
       vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
       vec3 rx=cross(dy,normal),ry=cross(normal,dx);
       float det=dot(dx,rx);
@@ -128,6 +149,7 @@ export function buildLandforms(c) {
   const range = v => min(1,max(0,v));
   const sq = v => v*v;
   const tau=2*PI;
+  const insideData={positions:[],colors:[]};
   const hillData={positions:[],colors:[]},rockData={positions:[],colors:[]};
   const ferns={positions:[],colors:[]},rays={positions:[],colors:[]};
   let surfaceData=hillData;
@@ -146,7 +168,7 @@ export function buildLandforms(c) {
     geom.setAttribute('color',new THREE.Float32BufferAttribute(data.colors,3));
     if(data !== rays) geom.computeVertexNormals();
     const obj=new THREE.Mesh(geom,material);
-    obj.name=data===rays?'Лучи дневного света':data===ferns?'Папоротники':data===hillData?'Холм':'Чёрные скалы';
+    obj.name=data===rays?'Лучи дневного света':data===ferns?'Папоротники':data===hillData?'Холм':data===insideData?'Стены и пол холма':'Чёрные скалы';
     if(data===ferns)obj.userData.foliage=true;
     c.group.add(obj);
   }
@@ -220,7 +242,9 @@ export function buildLandforms(c) {
         const earth=color('#79513a',.74+.25*rnd()).lerp(color('#3d2f29'),.85*t)
           .lerp(color('#d6a06a'),max(.64*range((t-.91)/.09),.44*range(1-min(k,N-1-k)/4)));
         quad(lastOuter[k],lastOuter[k+1],outer[k+1],outer[k],moss,.94+.12*rnd());
+        surfaceData=insideData;
         quad(lastInner[k],lastInner[k+1],inside[k+1],inside[k],earth,.89+.21*rnd());
+        surfaceData=hillData;
       }
       for(const k of [0,N]){
         const tint=color('#765338',.66+.38*rnd());
@@ -231,7 +255,8 @@ export function buildLandforms(c) {
     lastOuter=outer; lastInner=inside;
   }
 
-  // Keep the entire cavity empty. The clay floor only receives light from
+  surfaceData=insideData;
+  // The clay floor only receives light from
   // the high shaft and the foot of the fissure, with a shaded outer rim.
   const floorRings=[[0,'#fff9bf'],[hole*.8,'#ffdf90'],[hole*1.7,'#b27842'],
                     [hole*4,'#725139'],[Ri*.72,'#5d4333'],[Ri,'#3b2d26']];
@@ -263,6 +288,9 @@ export function buildLandforms(c) {
       tri(a,d,e,light(t),light(u),light(t),rays);
     }
   }
+  const camp=buildHermitage(c,{hx,hy,bottom,Ri,Hi,hole});
+  mesh(insideData,camp.earth);
+  surfaceData=hillData;
   // Vegetation clings to the outer banks only. Leave the sight line and
   // walking corridor clear between the two irregular lips.
   for(const side of [-1,1]){
@@ -290,6 +318,8 @@ export function buildLandforms(c) {
   const halfPortal=9*caveScale, caveLen=905-cx;
   const profile=layers.rock.find(f=>+f.properties.link===31).properties.ascent;
   const landing=base(cx,cy)+profile.at(-1)[2]*relief;
+  const startZ=base(...profile[0].slice(0,2))+.04;
+  const grade=h=>mix(startZ,landing,h/profile.at(-1)[2]);
   const trail=layers.gorge[0].geometry.coordinates;
   const gorgeAt=(x,y)=>x<1120||y>600?0:range((82-c.distance(x,y,trail))/69);
   const rocks=layers.rock.map(f=>{
@@ -333,7 +363,14 @@ export function buildLandforms(c) {
     const cover=(landing+1.7*portalHeight+3)*range(1+(3*halfPortal+12-gap)/49);
     const layersOfStone=31*sin(x*.033-y*.021)+18*cos(y*.05+x*.011)+11*sin(x*.27+y*.31);
     const apron=38+74*cliff+59*gorge+13*ridge;
-    return max(cover,2.5+relief*(apron+rise*(175-74*cliff+highest+layersOfStone)));
+    // Carry each crag above the ledge cut into it. A tall saddle remains
+    // continuous behind every bend instead of dipping to the forest floor.
+    let shoulder=0;
+    if(x<1160&&y<147){
+      const local=nearestShelf(x,y);
+      shoulder=(local.z+(91+layersOfStone*.48+ridge*12)*relief)*range((93-local.d)/59);
+    }
+    return max(shoulder,cover,2.5+relief*(apron+rise*(175-74*cliff+highest+layersOfStone)));
   }
   const portalHeight=max(1.92/unit,13*caveScale);
   const arch=(v,height=portalHeight)=>height*(1-.48*abs(v)**1.15-.52*abs(v)**11)*(.99+.056*sin(v*7)+.021*sin(v*24));
@@ -403,8 +440,6 @@ export function buildLandforms(c) {
   // painted trail or steps. Render and walk share the Delaunay triangles.
   const access=layers.gorge[0].properties.access;
   const climb=[],ledges=new Map();
-  const startZ=base(...profile[0].slice(0,2))+.04;
-  const grade=h=>mix(startZ,landing,h/profile.at(-1)[2]);
   for(let i=1;i<profile.length;i++){
     const a=profile[i-1],b=profile[i],length=hypot(a[0]-b[0],a[1]-b[1]);
     const n=Math.ceil(length/3.8);
@@ -442,16 +477,16 @@ export function buildLandforms(c) {
     const fault=Math.sin((x*.64+y)*.052);
     const shelf=range((d-r-.52)/8);
     // Crags above and below the winding line break up long sightlines.
-    const crest=side>0?37+2*d:18*Math.max(0,fault+.21)-.28*d;
+    const crest=side>0?23+1.7*d:12*Math.max(0,fault+.21)-.61*d;
     const tooth=28*Math.max(0,rib+.3)+16*approach();
-    const rise=side>0?crest+tooth:crest+tooth*.92-.8*d;
+    const rise=side>0?crest+tooth*.66:crest+tooth*.47-1.27*d;
     const apron=range((z-startZ)/max(7,25*relief));
     const scatter=(approach()-.55)*(.38+.74*shelf)*apron;
     const lip=z+relief*rise*shelf*apron+scatter;
     const elev=max(h+.02,lip);
     const v=fade===0?h-1:mix(h-1,elev,fade);
     bank.push([x,y,v]);
-    if(d>4.6&&d<15&&apron>.12&&approach()<.26){
+    if(d>5.1&&d<13&&apron>.12&&approach()<.25){
       const size=min(d-3,.8+approach()*2.3);
       stone(x,y,v-.39,size,size*.84,size*(1.1+approach()),approach()<.27?'#687455':'#454852');
       if(approach()<.4)fern(x,y,v,1+1.3*approach());
@@ -594,5 +629,6 @@ export function buildLandforms(c) {
     if(Number.isFinite(step))return max(base(x,y),step);
     return base(x,y);
   }
-  return {walk,surface,portal,access,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView};
+  return {walk,surface,portal,access,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView,
+          update:camp.update,campView:camp.campView,rootStats:camp.rootStats,fernCount:camp.fernCount};
 }

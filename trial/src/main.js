@@ -26,7 +26,7 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.4'
+ const settings=defaults(),store='forest.atlas02.settings.5'
  try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  // Bake the static forest shadow once per change rather than once per frame.
@@ -35,7 +35,7 @@ function game(){
  renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false
  function bake(){
   for(const [key,{group}] of Object.entries(world.systems))group.traverse(o=>{
-   if(o.isMesh&&!o.material.transparent&&key!=='underground'&&key!=='rabbit'){
+   if(o.isMesh&&!o.material.transparent&&!['underground','rabbit','cabin','mole','aquatic'].includes(key)){
     o.receiveShadow=true;o.castShadow=key!=='ground'
    }
   })
@@ -71,7 +71,7 @@ function game(){
  function show(id){
   close();document.exitPointerLock?.()
   modal=$(id)
-  if(id==='atlas')redraw.choose(p.under)
+  if(id==='atlas')redraw.choose(p.mole?'mole':p.under||p.cabin?.site===35?'deep':p.cabin?.site===4?'village':'surface')
   modal.showModal();modal.querySelector('button').focus();redraw()
  }
  for(const d of document.querySelectorAll('dialog')){
@@ -85,11 +85,12 @@ function game(){
  const go=id=>{close();player.visit(+id);ui();tip(names[id])}
  $('angle').onclick=()=>{player.otherView();ui();$('toast').classList.remove('show')}
  $('shelter').onclick=()=>{player.shelter();ui();$('toast').classList.remove('show')}
- const redraw=initAtlas(player,go,world,label=>{
-  if(!player.room(label))return tip('В этом зале нет свободного места')
+ const redraw=initAtlas(player,go,world,(label,mode,i)=>{
+  const ok=mode==='village'?player.cottage(i):mode==='mole'?player.enterMole(label):player.room(label)
+  if(!ok)return tip('В этом зале нет свободного места')
   close();ui();tip(label)
  })
- $('above').onclick=()=>{close();if(redraw.deep()){player.visit(35);player.otherView()}else player.top(camera.aspect,camera.fov);ui()}
+ $('above').onclick=()=>{close();if(redraw.deep()){player.visit(35);player.otherView()}else if(redraw.mode()==='mole')player.visit(27);else if(redraw.mode()==='village')player.visit(4);else player.top(camera.aspect,camera.fov);ui()}
  $('map').onclick=$('mini').onclick=()=>show('atlas')
  $('help').onclick=()=>show('instructions')
  $('tune').onclick=()=>show('options')
@@ -97,7 +98,11 @@ function game(){
  $('fly').onclick=()=>switchMode(true)
  function refresh(part){
   world.rebuild(part);bake()
-  if(p.under||p.rabbit){
+  if(p.cabin){
+   const {site,door}=p.cabin
+   const current=site===4?world.ctx.views.villageDoors[door.id-1]:site===35?world.ctx.caves.doors[door.id-1]:world.ctx.views.houseDoors[site]
+   player.house({site,door:current})
+  }else if(player.inside()){
    const h=world.support(p.x,p.y,p)
    if(Number.isFinite(h))p.z=h+player.eye()
    else if(p.under)player.room(world.ctx.caves.rooms[0].name)
@@ -213,13 +218,13 @@ function game(){
   camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
   const near=p.z>1570?2:.055
   if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
-  setSky(camera,p.under||p.rabbit)
-  world.update(camera,time*.001,p.under,p.rabbit)
+  setSky(camera,player.inside(),!!p.cabin)
+  world.update(camera,time*.001,p.under,p.rabbit,p.mole,p.cabin)
   if(time-lastMap>120){
    redraw();lastMap=time
    body.classList.toggle('swimming',!!p.swim)
    const depth=$('depth')
-   depth.hidden=p.z>=0||p.under||p.rabbit
+   depth.hidden=p.z>=0||player.inside()
    if(!depth.hidden)depth.textContent='Глубина '+(-p.z*settings.unit).toFixed(1).replace('.',',')+' м'
    const action=player.extraLabel()
    $('shelter').hidden=!action

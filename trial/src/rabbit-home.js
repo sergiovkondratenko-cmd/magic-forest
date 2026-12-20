@@ -1,21 +1,27 @@
 import * as T from 'three'
+import {denGrain} from './den-grain.js'
+import {buildKits} from './den-animals.js'
 
 // Illustration 4, viewed from the south. The dining area and the smaller
-// pantry share one earth vault. Dimensions are local to the burrow. The
+// pantry occupy the upper level. The sleeping rooms are below. Dimensions are local to the burrow. The
 // entrance at the front of the stump stays fixed as the rooms are resized.
 export function buildRabbitHome(c){
   const [cx,cy]=c.sites[25],[dx,dy]=c.sites[26]
   const {sin,cos,PI,hypot,min,max,abs,pow}=Math
   const tau=2*PI,rnd=c.rng(428052)
-  const S=c.scale(26),eye=1.10/c.unit
+  // Retain head clearance even for the smallest setting of the whole atlas.
+  const eye=1.10/c.unit,S=max(c.scale(26),eye/5.85)
   const H=max(9.9*S,eye+4.2*S),z0=c.base(cx,cy)-H-3
   const size=H/S,front=(cy-dy)/S
   const place=(x,v)=>[cx+x*S,cy-v*S]
   const local=(x,y)=>[(x-cx)/S,(cy-y)/S]
+  const drop=8.45,lower=z0-drop*S
+  const stairs={x:-11.7,left:-14,right:-9.4,top:4.25,bottom:-4.55}
   const group=c.rabbitGroup,shadows=[],obstacles=[]
   const block=(x,v,r)=>{shadows.push([x,v,1.46*r]);obstacles.push([x,v,r])}
   const cast=(x,v,r)=>shadows.push([x,v,r])
   const lamps=[[-4.45,6.96,-2.05],[6.35,6.73,-2.48],[2.64,5.68,front-1.65]]
+  lamps.push([-7.18,4.93-drop,-4.82],[5.94,5.29-drop,1.16],[-8.86,6.71,3.06])
   const positions=[],colors=[],faces=[]
   const tints=new Map()
   const getColor=tone=>{
@@ -28,6 +34,7 @@ export function buildRabbitHome(c){
     const C=getColor(tone)
     let light=.25+.09*ny
     for(const [lx,lh,lz] of lamps){
+      if((lh<0)!==(h<0)&&x>stairs.right)continue
       const u=lx-x,b=lh-h,d=lz-z,q=u*u+b*b+d*d
       light+=(.38+.86*max(0,(u*nx+b*ny+d*nz)/Math.sqrt(.01+q)))/(1+q*.025)
     }
@@ -55,7 +62,7 @@ export function buildRabbitHome(c){
     for(let i=0;i<g.attributes.position.count;i++){
       p.fromBufferAttribute(g.attributes.position,i).applyMatrix4(m)
       n.fromBufferAttribute(g.attributes.normal,i).applyMatrix3(nm).normalize()
-      vertex(p.x,p.y,p.z,n.x,n.y,n.z,tone,.92+.08*min(1,p.y),lit)
+      vertex(p.x,p.y,p.z,n.x,n.y,n.z,tone,.92+.08*min(1,max(0,p.y)),lit)
     }
     for(const j of g.index.array)faces.push(offset+j)
   }
@@ -70,11 +77,11 @@ export function buildRabbitHome(c){
 
   // The roof narrows toward the centre. A substantial bank divides the two
   // niches at the back, leaving an open walkway around the dining table.
-  const width=12.5,rear=8.7
+  const width=12.5,west=17.35,rear=9.65
   const contour=a=>{
     const f=v=>Math.sign(v)*pow(abs(v),.64)
     const z=f(cos(a))
-    return [width*f(sin(a)),(z<0?rear:front+1.12)*z]
+    return [(sin(a)<0?west:width)*f(sin(a)),(z<0?rear:front+1.12)*z]
   }
   let old
   for(let i=0;i<=29;i++){
@@ -99,12 +106,12 @@ export function buildRabbitHome(c){
   for(let i=0;i<13;i++){
     const x=-11+rnd()*22,z=-5-rnd()*2.38
     const k=1.94+rnd()*2.1
-    connect('#6d4224',[x,size-1.3,z],[x-.57,size-k,z-.13],.095)
+    connect('#6d4224',[x,size+.55,z-1.31],[x-.57,size-k,z-.13],.095)
     connect('#6d4224',[x-.57,size-k,z-.13],[x-.28,size-k-.41,z-.24],.05)
   }
 
   function lamp(x,h,z){
-    connect('#583518',[x,size+.1,z],[x,h+.42,z],.044)
+    connect('#583518',[x,h<0?-.42:size+.1,z],[x,h+.42,z],.044)
     disk('#50301f',x,h-.43,z,.34,.102)
     disk('#775131',x,h+.39,z,.42,.11)
     ball('#ffd883',x,h,z,.29,.47,.29,null,true)
@@ -118,36 +125,13 @@ export function buildRabbitHome(c){
 
   // Four young rabbits sit around the left-hand table, the larger rabbit
   // in the other room guards the provisions. Each has a different pose.
-  function bunny(x,z,k,yaw,fur,tilt){
-    frame.makeRotationY(yaw).scale(p.set(k,k,k)).setPosition(x,0,z)
-    ball(fur,0,.96,0,.82,.94,.82,[.25,0,0])
-    ball('#f7d8af',0,1.05,.37,.59,.86,.60,[.25,0,0])
-    ball('#fff4cf',0,.70,-.81,.335,.34,.33)
-    const chin=1.96
-    ball(fur,0,chin,.51,.76,.75,.77)
-    for(const side of [-1,1]){
-      const f=side*.44
-      ball(fur,f,.62,-.19,.51,.57,.56)
-      ball(fur,f,.18,.45,.31,.19,.67,[.04,side*.13,0])
-      ball(fur,side*.55,1.16,.80,.215,.228,.52,[.31+side*tilt,side*-.23,0])
-      const angle=[tilt+.157*side,0,-.22*side]
-      ball(fur,side*.45,3.17,.34,.29,.98,.201,angle)
-      ball('#eca580',side*.45,3.19,.467,.157,.754,.111,angle)
-      ball('#432616',f,chin+.023,1.091,.094,.111,.092)
-      ball('#fff0cd',f-.018,chin+.084,1.154,.029,.029,.028,null,true)
-      ball('#f8dfb0',side*.14,chin-.17,1.203,.208,.169,.182)
-      for(let i=-1;i<=1;i++)connect('#9a6540',[.16*side,chin-.135,1.324],[.64*side,chin-.122+.095*i,1.52],.011)
-    }
-    ball('#6e3d25',0,chin-.072,1.383,.107,.065,.06)
-    frame.identity()
-    block(x,z,k*1.03)
-  }
   const kits=[
     [-7.18,-1.06,.87,1.83,'#eec789',.09],[-5.97,-4.42,.93,.45,'#deb170',-.14],
     [-3.47,-4.59,.81,-.45,'#efc891',.16],[-1.64,-1.67,.86,-1.70,'#e0b578',.21],
     [4.55,-3.52,1.23,-.81,'#efc688',-.27]
   ]
-  for(const kit of kits)bunny(...kit)
+  const update=buildKits(c,group,cx,cy,z0,S,kits,true)
+  for(const [x,z,k] of kits)block(x,z,k*1.03)
   const tx=-4.40,tz=-2.11
   disk('#78411e',tx,1.36,tz,2.08,.32)
   disk('#c78a43',tx,1.53,tz,2.05,.115)
@@ -207,21 +191,121 @@ export function buildRabbitHome(c){
     const z=front-1.16+.75*i/(size-.93)
     connect('#ac7945',[at-1.28,.45+i,z],[at+1.28,.45+i,z],.141)
   }
-  const bounds=(x,z)=>pow(abs(x/width),3.125)+pow(abs(z/(z>0?front+1.12:rear)),3.125)
-  // Warm umber floor, pebbles in its rim and a baked shadow for each foot.
+  const bounds=(x,z)=>pow(abs(x/(x<0?west:width)),3.125)+pow(abs(z/(z>0?front+1.12:rear)),3.125)
+  // The stairwell is a real hole; no floor triangles or invisible collision
+  // surface span it. Both levels and all stair treads share the same BVH.
+  const sleeping=[]
+  const shade=(x,z,level)=>{
+    let k=.94+.09*rnd()
+    for(const [sx,sz,sr] of (level? sleeping:shadows))k*=1-.61*Math.exp(-1.45*((x-sx)**2+(z-sz)**2)/(sr*sr))
+    return k*(1-.55*min(1,bounds(x,z)))
+  }
+  const {x:sx,top,bottom,left,right}=stairs
+  const steps=14,run=top-bottom
+  const stairHeight=z=>-drop*min(1,max(0,(top-z)/run))
+  for(let i=0;i<steps;i++){
+    const v=top-run*(i+.5)/steps,h=stairHeight(v)
+    box('#7b492a',sx,h-.48,v,4.56,.88,run/steps+.04)
+    box(i%3?'#b98042':'#af733e',sx,h,v-.04,4.6,.18,run/steps+.14)
+    box('#d29654',sx,h+.006,v-.39,4.55,.115,.07)
+    for(const u of [left+.26,right-.26])disk('#663e2b',u,h+.11,v,.075,.046)
+  }
+  for(const u of [left,right]){
+    connect('#774325',[u,.05,top],[u,-drop+.05,bottom],.21)
+    connect('#9a612e',[u,2.43,top],[u,2.43-drop,bottom],.165)
+    for(let i=0;i<=steps;i+=2){
+      const v=top-run*i/steps,h=stairHeight(v)
+      connect('#915124',[u,h,v],[u,h+2.44,v],.105)
+      connect('#774324',[u,0,v],[u,2.32,v],.112)
+    }
+    connect('#ac6b32',[u,2.3,top],[u,2.3,bottom],.175)
+    for(const v of [top,bottom]){
+      disk('#7f4828',u,1.23,v,.213,2.47)
+      ball('#b97d44',u,2.55,v,.263,.243,.263)
+    }
+  }
+  connect('#ac6b32',[left,2.3,bottom],[right,2.3,bottom],.153)
+  for(let i=1;i<=4;i++)disk('#875331',left+(right-left)*i/5,1.13,bottom,.128,2.26)
+
+  // A continuous earth wall at the lower level, built round the same plan.
   old=null
-  for(let i=0;i<=46;i++){
+  for(let i=0;i<=19;i++){
     const row=[]
-    for(let j=0;j<104;j++){
-      const a=tau*j/104,r=i*1.10/46
-      const [x,z]=contour(a).map(v=>v*r)
-      let shadow=1
-      for(const [sx,sz,sr] of shadows)shadow*=1-.66*Math.exp(-1.45*((x-sx)**2+(z-sz)**2)/(sr*sr))
-      row.push(vertex(x,0,z,0,1,0,'#c58b48',(.92+.12*rnd())*shadow*(1-.6*r*r)))
+    for(let j=0;j<124;j++){
+      const a=j*tau/124,[x,z]=contour(a)
+      const k=1+.034*cos(7*a+i*.21)+.027*sin(3*a)+.021*rnd()-.058*pow((i-9)/10,4)
+      row.push(vertex(x*k,-drop+i*drop/19,z*k,-sin(a),.13,-cos(a),'#a97544',
+        (.82+.19*rnd())*(.56+.44*sin(PI*i/19))))
     }
     if(old)strip(old,row)
     old=row
   }
+  // Willow cradles, quilted coverlets, seed pillows, a woven floor mat,
+  // and wooden toys in the nursery. Its size and layout are provisional.
+  for(const [i,[x,z]] of [[-5.4,-5.79],[.37,-5.79],[6.15,-5.39],[7.73,1.35]].entries()){
+    sleeping.push([x,z,3.28])
+    const linen=['#6a9380','#b35b39','#64878b','#b3934e'][i]
+    for(let j=0;j<8;j++){
+      const r=1.81+.053*j
+      ball(j%2?'#a66f36':'#8e5529',x,-drop+.117+j*.134,z,r,.196,r+.57)
+    }
+    for(let j=0;j<19;j++){
+      const a=tau*j/19
+      connect('#c38343',[x+1.78*sin(a),-drop,z+2.42*cos(a)],
+        [x+2.21*sin(a),-drop+1.21,z+2.8*cos(a)],.072)
+    }
+    ball('#f3d6a1',x,-drop+1.15,z,2.01,.45,2.55)
+    ball('#f7dead',x,-drop+1.48,z-1.47,1.56,.48,.84,[.19,0,-.063])
+    for(let j=-3;j<=3;j++){
+      ball(linen,x+.515*j,-drop+1.31-.044*abs(j),z+.6,.512,.466,1.95)
+      ball('#eac999',x+.515*j,-drop+1.575-.044*abs(j),z-.57,.44,.201,.232)
+    }
+  }
+  let last
+  for(let i=0;i<=60;i++){
+    const r=1-i/60,tone=['#784433','#b0773b','#d9ad6b','#9c462a'][Math.floor(i/6)%4]
+    const ring=Array.from({length:100},(_,k)=>{
+      const a=tau*k/100,x=-.54+4.13*r*sin(a),z=1.45+3.25*r*cos(a)
+      return vertex(x,-drop+.103+.014*sin(i*PI/2+k*PI*.38),z,0,1,0,tone,.86+.24*rnd())
+    })
+    if(last)strip(last,ring)
+    last=ring
+  }
+  for(let i=0;i<8;i++)box(['#cc8f40','#609282','#964128','#6b7783'][i%4],
+    3.58+.69*(i%3),-drop+.29+.59*Math.floor(i/3),-1.26+.05*(i%2),.56,.58,.55,[0,i*.057,0])
+  for(const x of [-7.34,-4.11]){
+    disk('#92592b',x,-drop+1.07,5.24,.16,2.14)
+    box('#98572b',x,-drop+1.2,5.24,.17,2.4,2.18)
+  }
+  box('#ac6d3b',-5.725,-drop+.26,5.24,3.24,.53,2.15)
+  for(let j=0;j<4;j++){
+    for(const side of [-1,1])box('#ac6732',-5.72,-drop+.65+j*.41,5.24+side,3.26,.35,.17)
+    const x=-6.9+.81*j
+    ball('#c65117',x,-drop+1.94,5.15,.397,.79,.378,[.16,0,.21])
+    for(let k=-1;k<=1;k++)ball('#6e852d',x+.18*k,-drop+2.83,5.11,.192,.665,.208,[-.29,k,.52*k])
+  }
+  sleeping.push([-5.7,5.24,2.66])
+  for(const [x,z] of [[-8,-2],[3,4.87],[1,3.15],[-6,1.61]]){
+    ball('#934d2b',x,-drop+.34,z,.31,.336,.31)
+    ball('#f0be78',x,-drop+.36,z,.319,.127,.319)
+  }
+  function plane(x0,x1,v0,v1,h,ny,level){
+    const cols=Math.ceil((x1-x0)/.53),rows=Math.ceil((v1-v0)/.53)
+    for(let i=0;i<=rows;i++)for(let j=0;j<=cols;j++){
+      const u=x0+(x1-x0)*j/cols,v=v0+(v1-v0)*i/rows
+      const b=vertex(u,h,v,0,ny,0,ny<0?'#805935':'#be864d',ny<0?1:shade(u,v,level))
+      if(i&&j)faces.push(b,b-1,b-cols-1,b-1,b-cols-2,b-cols-1)
+    }
+  }
+  const far=front+2
+  plane(-19,14,-11,far,-drop,1,true)
+  for(const [x0,x1,v0,v1] of [[-19,left,-11,far],[right,14,-11,far],[left,right,-11,bottom],[left,right,top,far]]){
+    plane(x0,x1,v0,v1,0,1,false)
+    plane(x0,x1,v0,v1,-.51,-1,true)
+  }
+  for(const u of [left,right])box('#784029',u,-.27,(top+bottom)/2,.18,.56,run)
+  for(const v of [top,bottom])box('#875732',sx,-.26,v,4.6,.55,.14)
+  for(const u of [-8.62,1.05,8.55])box('#704022',u,-.73,0,.57,.59,front+rear+4)
 
   // One batch, baked in world space for the same swept camera used outside.
   const geometry=new T.BufferGeometry()
@@ -229,24 +313,41 @@ export function buildRabbitHome(c){
   geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   geometry.setIndex(faces)
   geometry.scale(S,S,S);geometry.translate(cx,z0,-cy)
-  const material=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true})
+  const material=denGrain('room')(new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}))
   const mesh=new T.Mesh(geometry,material)
   mesh.name='Заячья нора / под Старым пнём'
   group.add(mesh)
   peg.dispose();egg.dispose();cube.dispose()
 
-  const walk=(a,b)=>{
-    const [x,z]=local(a,b)
-    if(bounds(x,z)>.69||z< -2.05&&abs(x-1.68)<2.11||x>5.72&&z< -2.5)return null
-    for(const [u,v,r] of obstacles)if(hypot(x-u,z-v)<r+.31)return null
+  const walk=(a,b,zEye=z0+eye)=>{
+    const [x,v]=local(a,b)
+    if(bounds(x,v)>.78)return null
+    if(v>bottom&&v<top&&x>left&&x<right){
+      if(x<left+.42||x>right-.42)return null
+      const h=z0+S*stairHeight(v)
+      // The open sides of the stairwell have a guard rail. Approach them
+      // only from the corresponding landing (or land on the steps in flight).
+      if(abs(h+eye-zEye)>1.12&&zEye<z0+.3)return null
+      return h
+    }
+    if(v>bottom&&v<top&&x>left-.4&&x<right+.4)return null
+    if(zEye<z0){
+      for(const [u,z,r] of sleeping)if(hypot(x-u,v-z)<r-.33)return null
+      return lower
+    }
+    if(v< -2.05&&abs(x-1.68)<2.11||x>5.72&&v< -2.5)return null
+    for(const [u,z,r] of obstacles)if(hypot(x-u,v-z)<r+.31)return null
     return z0
   }
-  const contains=(a,b,z)=>z>z0-.41&&z<z0+H+.47&&bounds(...local(a,b))<1.08
-  const route=[[0,front-1.72],[0,front-3.1],[-.45,2.41],[2.3,1.23],[5.2,.97],[5.2,-.82]].map(([x,v])=>[...place(x,v),z0])
+  const contains=(a,b,z)=>z>lower-.41&&z<z0+H+.47&&bounds(...local(a,b))<1.08
+  const route=[[0,front-1.72],[0,front-3.1],[-.45,2.41],[2.3,1.23],[5.2,.97],[5.2,-.82],
+    [5.2,3.41],[0,5.24],[sx,5.24],[sx,top],[sx,0],[sx,bottom],[sx,-6.04],
+    [-8.73,-6.04],[-8.73,-1.25],[0,1]].map(([x,v],i)=>[...place(x,v),z0+S*(i<10?0:i<12?stairHeight(v):-drop)])
+  const lowerView=[...place(-8.63,-.76),...place(2,-2.18),Math.atan2(1.57*S-eye,10.7*S),0]
   const start=min(front-2.78,7.54)
   const view=[...place(-.47,start),...place(-1.26,-2.66),Math.atan2(2.61*S-eye,(start+2.66)*S),0]
   const outside=(x,y)=>abs(x-dx)<1.53*S&&y>dy-3.72*S&&y<dy+1
   const inside=(x,y)=>abs(x-dx)<1.38*S&&y<dy+2.22*S
   const exit=[dx,dy-max(6*S,5.1),dx,dy-15,0,0]
-  return {view,walk,contains,route,entry:route[0],exit,inside,outside,kits:kits.length}
+  return {view,lowerView,levels:[z0,lower],update,walk,contains,route,entry:route[0],exit,inside,outside,kits:kits.length}
 }
