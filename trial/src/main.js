@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {clockUI} from './daylight.js'
 import {sky} from './sky.js'
 import {names} from './geo.js'
 import {initAtlas} from './atlas-ui.js'
@@ -26,8 +27,9 @@ function game(){
   camera.updateProjectionMatrix()
  }
  resize();window.addEventListener('resize',resize)
- const settings=defaults(),store='forest.atlas02.settings.5'
+ const settings=defaults(),store='forest.atlas02.settings.6'
  try{const value=JSON.parse(localStorage.getItem(store));if(value)Object.assign(settings,value)}catch{}
+ const clock=clockUI()
  const world=makeWorld(scene,settings),player=createWalker(world),p=player.state
  // Bake the static forest shadow once per change rather than once per frame.
  const ortho=new T.OrthographicCamera(-1380,1380,1220,-1220,1,3500)
@@ -39,7 +41,7 @@ function game(){
     o.receiveShadow=true;o.castShadow=key!=='ground'
    }
   })
-  setSky(ortho);world.update(ortho,0)
+  setSky(ortho,false,false,clock.tick());world.update(ortho,0)
   renderer.shadowMap.needsUpdate=true
   const rt=new T.WebGLRenderTarget(1,1)
   renderer.setRenderTarget(rt);renderer.render(scene,ortho);renderer.setRenderTarget(null);rt.dispose()
@@ -83,6 +85,8 @@ function game(){
   }
  }
  const go=id=>{close();player.visit(+id);ui();tip(names[id])}
+ $('clock').onclick=()=>show('daylight')
+ $('detail').onclick=()=>{player.detail();ui();$('toast').classList.remove('show')}
  $('angle').onclick=()=>{player.otherView();ui();$('toast').classList.remove('show')}
  $('shelter').onclick=()=>{player.shelter();ui();$('toast').classList.remove('show')}
  const redraw=initAtlas(player,go,world,(label,mode,i)=>{
@@ -176,6 +180,7 @@ function game(){
   drag={id:e.pointerId,x:e.clientX,y:e.clientY}
  }
  function look(x,y,s){
+  if(x||y)p.tracking=false
   p.yaw+=x*s;p.pitch=clamp(p.pitch-y*s,-Math.PI/2,1.55)
  }
  document.addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas)look(e.movementX,e.movementY,.0026)})
@@ -214,11 +219,15 @@ function game(){
   if(!modal){
    player.step(dt,axes.forward+key('KeyW','ArrowUp')-key('KeyS','ArrowDown'),axes.right+key('KeyD','ArrowRight')-key('KeyA','ArrowLeft'),axes.lift+key('KeyE','Space')-key('KeyQ'),key('ShiftLeft','ShiftRight'))
   }
+  player.observe(time*.001,camera.aspect)
   camera.position.set(p.x,p.z,-p.y)
   camera.rotation.set(p.pitch,-p.yaw,0,'YXZ')
   const near=p.z>1570?2:.055
   if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
-  setSky(camera,player.inside(),!!p.cabin)
+  if(setSky(camera,player.inside(),!!p.cabin,clock.tick())){
+   bake()
+   setSky(camera,player.inside(),!!p.cabin,clock.tick())
+  }
   world.update(camera,time*.001,p.under,p.rabbit,p.mole,p.cabin)
   if(time-lastMap>120){
    redraw();lastMap=time
@@ -226,6 +235,9 @@ function game(){
    const depth=$('depth')
    depth.hidden=p.z>=0||player.inside()
    if(!depth.hidden)depth.textContent='Глубина '+(-p.z*settings.unit).toFixed(1).replace('.',',')+' м'
+   const detail=player.detailLabel()
+   $('detail').hidden=!detail
+   if($('detail').textContent!==detail)$('detail').textContent=detail
    const action=player.extraLabel()
    $('shelter').hidden=!action
    if($('shelter').textContent!==action)$('shelter').textContent=action
@@ -237,8 +249,23 @@ function game(){
   if(!$('loading').hidden)$('loading').hidden=true
   requestAnimationFrame(frame)
  }
- ui();redraw()
- if(location.hash==='#inspect')window.forest={world,player,go,camera,renderer,scene,frame,ui}
+ // Bookmarks use the same actions as the map, including the fish camera.
+ function bookmark(){
+  const spot=location.hash.slice(1)
+  const route=new Map([['mother',[26,'shelter','detail']],['pike',[3,'shelter','shelter']],
+   ['kits',[7,'detail']],['reed',[15,'detail']],['birds',[24,'detail']],['grove',[20,'detail']],
+   ['wolf',[33,'shelter','detail']],['fox',[32,'shelter','detail']],['bottom',[17,'detail']]])
+  if(spot==='spring'){close();player.room(world.ctx.caves.rooms[11].name)}
+  else if(route.has(spot)){
+   const [site,...actions]=route.get(spot)
+   close();player.visit(site)
+   for(const action of actions)player[action]()
+  }else if(!spot){close();player.overview()}
+  ui();redraw()
+ }
+ bookmark()
+ window.addEventListener('hashchange',bookmark)
+ if(location.hash==='#inspect')window.forest={clock,world,player,go,camera,renderer,scene,frame,ui}
  requestAnimationFrame(frame)
 }
 requestAnimationFrame(()=>requestAnimationFrame(()=>{

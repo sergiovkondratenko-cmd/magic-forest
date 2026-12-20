@@ -61,16 +61,16 @@ const fishes={
  bleak:['#265068','#b9dee2','#f7fbeb','#85a4a0',.087,.043],
  tench:['#33412b','#919040','#e2bd65','#615031',.15,.095],
  perch:['#243c29','#a5ad52','#f4d993','#df5221',.143,.077],
- pike:['#354335','#8b9146','#ebd8aa','#98844c',.078,.063],
- catfish:['#263939','#525b4e','#d7cda2','#584e36',.096,.122]
+ pike:['#253a31','#86935a','#ffefcd','#c58148',.078,.063],
+ catfish:['#333f38','#87795f','#d7cda2','#584e36',.096,.122]
 }
 function fish(kind){
  const [back,side,belly,fin,h,w]=fishes[kind],cat=kind==='catfish',pike=kind==='pike',perch=kind==='perch'
- const {oval,point,join,ring,tube,finish}=builder()
+ const {oval,point,join,ring,tube,finish,tri}=builder()
  const profile=cat?
   [[-.405,.24,.07],[-.32,.43,.14],[-.21,.67,.27],[-.07,.85,.53],[.12,1,.79],[.23,1,.93],[.32,.92,1],[.41,.77,.91],[.48,.52,.54],[.5,.17,.2]]:
   pike?
-  [[-.32,.26,.23],[-.235,.65,.49],[-.17,.8,.59],[.03,1,.94],[.17,.94,1],[.253,.88,.83],[.33,.64,.66],[.39,.43,.61],[.475,.33,.51],[.5,.15,.22]]:
+  [[-.335,.29,.23],[-.294,.38,.29],[-.235,.65,.49],[-.17,.8,.59],[-.07,.93,.79],[.03,1,.94],[.17,.98,1],[.253,.88,.83],[.293,.78,.73],[.33,.68,.66],[.377,.49,.62],[.413,.37,.59],[.46,.35,.55],[.48,.32,.49],[.5,.15,.22]]:
   [[-.31,.2,.17],[-.24,.39,.35],[-.13,.72,.62],[.015,.91,.92],[.14,1,1],[.225,.96,.94],[.295,.82,.79],[.38,.61,.62],[.455,.36,.34],[.498,.08,.08]]
  let last
  for(const [x,b,d] of profile){
@@ -78,11 +78,18 @@ function fish(kind){
    const t=cos(a)
    const c=t>0?mix(side,back,t**1.4):mix(side,belly,(-t)**1.6)
    if(abs(t)<.008)c.multiplyScalar(.79)
-   return point([x,h*t*b-h*(pike&&x>.335?.15:0),w*d*sin(a)],c,1)
+   return point([x,h*t*b-h*(pike?.19*max(0,min(1,(x-.302)/.11)):0),w*d*sin(a)],c,1)
   })
   if(last)join(last,ring1)
+  else{
+   const root=point([x,0,0],side,1)
+   ring1.forEach((v,i)=>tri(root,ring1[(i+1)%ring1.length],v))
+  }
   last=ring1
  }
+ // Seal the snout. The view follows the fish through head-on turns.
+ const nose=point([.501,pike?-.19*h:0,0],cat?0x584536:side,1)
+ last.forEach((v,i)=>tri(nose,v,last[(i+1)%last.length]))
  // Fan of slightly corrugated rays swept aft. Interpolate at a few
  // stations so even the large forked tails can flex under propulsion.
  function fan(start,end,edge,col,n=9){
@@ -95,15 +102,15 @@ function fish(kind){
    prev=row
   }
  }
- const tail=cat?.065:pike?.112:.135
+ const tail=cat?.072:pike?.104:.135
  fan([profile[0][0]+.01,-h*.21,0],[profile[0][0]+.01,h*.21,0],
-  f=>[cat?-.454-.046*sin(PI*f):-.392-.11*abs(2*f-1)**1.65,tail*(2*f-1),.007*sin(f*PI)],mix(back,fin,.76),16)
+  f=>[cat?-.454-.046*sin(PI*f):-.423-.079*abs(2*f-1)**1.4,tail*(2*f-1),.007*sin(f*PI)],mix(back,fin,.76),16)
  if(cat){
   fan([-.406,-.021,0],[.042,-.058,0],f=>[-.465+.46*f,-.042-.069*sin(PI*.77*f),.002],fin,24)
   fan([.1,h*.78,0],[.17,h*.82,0],f=>[.063+f*.07,h*(1+.53*f),0],fin)
  }else{
-  const u=pike?-.24:-.13,v=pike?-.06:.12
-  fan([u,h*.54,0],[v,h*.84,0],f=>[u-.06+(v-u)*f,h*(.7+.83*f+.3*sin(PI*f)),0],mix(fin,back,.76),14)
+  const u=pike?-.24:-.13,v=pike?-.079:.12
+  fan([u,h*.54,0],[v,h*.84,0],f=>[u-.06+(v-u)*f,h*(.7+.83*f+.3*sin(PI*f)),0],mix(fin,back,pike?.51:.76),14)
   if(perch)fan([.08,h*.92,0],[.28,h*.76,0],f=>[.048+.20*f,h*(1+.65*sin(f*2.2)+.12*cos(15*PI*f)),0],back,20)
   fan([-.26,-.25*h,0],[-.08,-.72*h,0],f=>[-.305+.146*f,-h*(.77+.62*f),0],fin)
  }
@@ -111,16 +118,27 @@ function fish(kind){
   fan([.105,-h*.44,s*w*.7],[.194,-h*.32,s*w*.71],f=>[.004+.081*f,-h*(.74+.39*f),s*w*(1.27+.35*sin(PI*f))],fin)
   if(!cat)fan([-.008,-.76*h,s*.013],[.057,-.76*h,s*.013],f=>[-.088+.086*f,-h*(1.04+.32*f),s*.047],fin,6)
   const x=cat?.383:pike?.338:.392,y=h*(cat?.31:.22),z=s*w*(cat?.89:pike?.62:.56)
-  const r=cat?.013:pike?.017:.025
-  oval(x,y,z,r*1.35,r*1.34,r*.48,0x201f13)
-  oval(x,y,z+s*r*.27,r,r,r*.5,kind==='roach'?0xf66620:0xf3c35e)
-  oval(x,y,z+s*r*.5,r*.65,r*.68,r*.51,0x050f13)
+  const r=cat?.011:pike?.014:.025,n=cat||pike?23:8
+  oval(x,y,z,r*1.35,r*1.34,r*.48,0x353222,n,7)
+  oval(x,y,z+s*r*.27,r,r,r*.5,kind==='roach'?0xf66620:0xf3c35e,n,7)
+  oval(x,y,z+s*r*.5,r*.65,r*.68,r*.51,0x050f13,n,7)
   oval(x+.21*r,y+.22*r,z+s*r*.95,r*.18,r*.17,r*.1,0xf4ffff,5,3)
   // Gill seam, lip and paired barbels.
-  tube([[.275,h*.55,w*.64*s],[.232,0,s*w*.99],[.26,-h*.46,s*w*.76],[.31,-h*.69,s*w*.51]],.004,back)
-  tube([[.5,-.12*h,0],[.478,-.14*h,s*w*(cat?.57:.42)],[pike?.39:.445,-.19*h,s*w*(cat?.819:pike?.62:.42)]],.0036,0x302821)
+  if(pike){
+   tube([[.26,.046,s*.038],[.243,.034,s*.0485],[.24,.012,s*.0548],[.249,-.017,s*.052],[.264,-.039,s*.043],[.288,-.052,s*.027]],.0018,0x43412a)
+   const jaw=[[.365,-.018,s*.04],[.4,-.02,s*.038],[.464,-.015,s*.035],[.484,-.012,s*.029],[.498,-.009,s*.014]]
+   tube(jaw,[.002,.003,.003,.002,.001],0x463c25)
+   tube(jaw.map(([x,y,z])=>[x,y-.003,z]),.0024,0xe8d398)
+   oval(.441,-.003,.031*s,.0023,.0017,.003,0x302619)
+  }else{
+   tube([[.5,-.12*h,0],[.478,-.14*h,s*w*(cat?.57:.42)],[.445,-.19*h,s*w*(cat?.819:.42)]],.0036,0x302821)
+  }
   if(cat){
-   tube([[.451,.003,.08*s],[.414,.002,.163*s],[.328,-.024,.207*s],[.213,-.051,.217*s],[.082,-.067,.196*s]],[.006,.005,.0038,.0024,.001],0x998261,6)
+   const arc=Array.from({length:20},(_,j)=>{
+    const f=j/19
+    return [.45-.37*f**1.48,.004-.084*f*f,s*(.082+.149*sin(f*2.04))]
+   })
+   tube(arc,arc.map((_,i)=>.0049-.0043*i/19),0xb7a987,8)
    for(let j=0;j<2;j++)tube([[.458,-.025,s*(.032+j*.018)],[.429,-.064,s*(.053+j*.018)],[.339-.05*j,-.092,s*(.071+j*.02)]],[.004,.0026,.0009],belly)
   }
  }
@@ -129,59 +147,136 @@ function fish(kind){
 
 function benthos(kind,rng){
  const {oval,point,ring,join,tube,finish,tri}=builder()
- if(kind==='mussel'){
-  // Lopsided unionid valves. The edge of an open valve shows the nacre.
+ if(kind==='mussel'||kind==='valve'){
+  // Live unionids with paired, ridged valves; discarded single shells
+  // reveal the nacre lining. Both are modelled at 10-13 cm across.
+  const open=kind==='valve'
   for(const s of [-1,1]){
    let prev
-   for(let i=0;i<=12;i++){
-    const r=.015+.985*i/12
-    const row=ring(18,a=>{
+   for(let i=0;i<=16;i++){
+    const r=.005+.995*i/16
+    const row=ring(24,a=>{
      const x=r*cos(a),z=r*sin(a)
-     const c=i===12?0xede8cb:mix(0xb09662,0x323922,sqrt(r)*.84)
-     return point([x*.061,.004+.013*(1-r*r)+.026*s*z,.032*s*z*(1+.22*x)+s*.028*(1-r*r)],tint(c,i%3===2?.62:1))
+     let c=mix(0xac8245,0x2e3524,r**.57)
+     if(open&&s>0)c=mix(0x747b88,0xe1ceb5,.43+.28*r+.23*cos(3*a+r*4))
+     if(i===16)c=tint(0xc6a566)
+     const raised=(1-r*r)*(open?.022-s*.001:.016*s)
+     const y=open?.0232-raised:.013+raised+s*.003*(1-z)+.006*z
+     const side=(open?.032:.036)*z
+     return point([.062*x-.017*(1-r*r),y,side*(1+.21*x)],c.multiplyScalar(i%2&&!(s>0&&open)?.68:1),5)
     })
     if(prev)join(prev,row)
     prev=row
    }
   }
  }
- if(kind==='snail'){
-  oval(.002,.009,0,.044,.011,.016,0x726a43)
+ if(kind==='snail'||kind==='ramshorn'){
+  // Viviparus: brown stripes follow the spiral rather than being rings
+  // stamped onto a ball. The head and tactile tentacles protrude below.
+  oval(.003,.008,0,.039,.009,.016,0x706743,12,7)
+  oval(.032,.013,0,.014,.009,.012,0x95814a)
   let last
-  for(let j=0;j<=42;j++){
-   const f=j/42,a=f*TAU*3.7,w=.016*f+.0003,r=.018*f
-   const row=ring(9,v=>point([-.031+.036*f+w*sin(v),.038+(r+w*cos(v))*cos(a), (r+w*cos(v))*sin(a)],mix(0x4b3824,0xce9c49,.37+.37*sin(5*v))))
+  if(kind==='ramshorn'){
+   // The disk of a great ramshorn winds across, rather than along, its body.
+   for(let j=0;j<=93;j++){
+    const f=j/93,a=(f-1)*TAU*3.7-1.03,r=.003+.017*f**1.83,w=.001+.0083*f**1.84
+    const row=ring(19,v=>{
+     const c=mix(0x4b1e12,0xc18841,.14+.52*f+.19*sin(v*5)+.1*sin(5*j))
+     return point([-.006+(r+w*cos(v))*cos(a),.031+(r+w*cos(v))*sin(a),w*sin(v)*1.26],j===93?0xd2a169:c,5)
+    })
+    if(last)join(last,row)
+    last=row
+   }
+  }else for(let j=0;j<=81;j++){
+   const f=j/81,a=f*TAU*4.5,w=.016*f*f+.0003,r=.013*f
+   const row=ring(16,v=>{
+    const band=.14+.70*max(0,cos(v*4+a*.09))**2
+    const c=j===81?0xe9d3a1:mix(0xb58e43,0x543923,band)
+    return point([-.036+.04*f+w*sin(v),.036-.007*f+(r+w*cos(v))*cos(a),(r+w*cos(v))*sin(a)],c,5)
+   })
    if(last)join(last,row)
    last=row
   }
-  for(const s of [-1,1])tube([[.036,.011,.006*s],[.057,.031,.017*s]],[.0025,.0006],0xbdb57d,4,3)
+  for(const s of [-1,1]){
+   tube([[.036,.015,.006*s],[.047,.025,.014*s],[.051,.031,.019*s]],[.002,.0011,.0005],0xbdb57d,5,3)
+   oval(.039,.018,.009*s,.0017,.0017,.0015,0x13100f)
+  }
  }
  if(kind==='crayfish'){
   // Narrow-clawed crayfish, olive carapace with russet joints. Four
   // pairs of ambulatory legs, telson fan and a separate pair of chelae.
-  oval(.006,.029,0,.038,.024,.022,0x594c29,12,8)
+  oval(.006,.029,0,.039,.024,.022,0x694e2a,17,9,5)
+  tube([[.025,.045,0],[.042,.044,0],[.054,.043,0]],[.008,.004,.0005],0x7a5a33,7)
+  for(let i=0;i<6;i++)tube([[-.026-.011*i,.028-.002*i,0],[-.031-.011*i,.044-.0036*i,0]],[.006,.004],0x9d7843,5)
   for(let j=0;j<6;j++)oval(-.027-.011*j,.028-.002*j,0,.012,.018-.0016*j,.018-.0013*j,j%2?0x766336:0x5c512f)
   for(let j=-2;j<=2;j++)oval(-.094+.003*abs(j),.012,.009*j,.017,.004,.006,0x8c542a)
   for(const s of [-1,1]){
    oval(.036,.041,s*.011,.005,.005,.005,0x141313)
+   oval(.039,.044,s*.012,.001,.001,.001,0xefe5c8)
+   for(let i=0;i<5;i++)tube([[.025-.005*i,.04,s*.013],[.03-.005*i,.043,s*.019]],[.002,.0002],0x9c7443)
+   tube([[.04,.037,s*.005],[.06,.042,s*.008],[.079,.036,s*.017]],[.0015,.001,.0001],0xf1ae5e,4,3)
    tube([[.037,.032,s*.006],[.075,.045,s*.015],[.128,.062,s*.046],[.17,.06,s*.068]],[.0016,.0011,.0008,.00025],0xc58747,4,3)
    for(let j=0;j<4;j++){
-    const x=.017-.014*j
-    tube([[x,.023,s*.012],[x+.008,.035,s*.047],[x-.007,.012,s*.062],[x-.014,.002,s*.072]],[.004,.0032,.002,.0007],j%2?0x875126:0x9d5d2c,5,3)
+    const x=.017-.014*j,a=.015-.011*j
+    tube([[x,.023,s*.012],[x+a*.5,.028,s*.034],[x+a,.036,s*.047],[x+1.23*a,.012,s*.061],[x+a*1.2-.008,.001,s*.064]],[.004,.0037,.0031,.002,.0007],j%2?0x875126:0x9d5d2c,6,8)
+    oval(x+a,.036,s*.047,.0036,.003,.0032,0xb67b49,6,4,8)
    }
    tube([[.018,.019,.01*s],[.034,.024,.041*s],[.059,.031,.046*s]],.0069,0x704222,7,3)
-   oval(.068,.031,.046*s,.023,.009,.012,0x94522b,8,5,3)
+   oval(.068,.031,.046*s,.023,.009,.012,0x94522b,12,8,3)
+   for(let i=0;i<8;i++)oval(.064+.003*i,.039-.002*(i/8),.046*s,.0013,.0014,.0014,0xd78b47,5,3,3)
    for(const j of [-1,1])tube([[.079,.031,s*.046],[.094,.03,s*(.046+.008*j)],[.119,.032,s*(.043+.006*j)]],[.008,.005,.0014],0xb57238,5,3)
   }
  }
+ if(kind==='divingBeetle'){
+  // Yellow margins, short forelegs and paired oar-like hind legs.
+  oval(-.003,.005,0,.014,.006,.010,0xd0a645,13,7)
+  for(const s of [-1,1]){
+   oval(-.004,.007,s*.004,.013,.005,.0051,0x252c1f,12,7)
+   for(const i of [0,1,2]){
+    const x=.009-.006*i
+    tube([[x,.005,.006*s],[x+.003,.003,.012*s],[x+.009-.01*i,.001,s*(.013+.003*i)]],[.0011,.0008,.0004],0xa27a3b,5,i===2?6:3)
+   }
+   oval(-.013,.001,.018*s,.006,.001,.0014,0xc38e4a,6,4,6)
+   tube([[.014,.007,.003*s],[.023,.009,.009*s]],[.00045,.0001],0xc79744,4,3)
+  }
+  oval(.009,.008,0,.006,.0045,.008,0x42432b)
+  oval(.014,.006,0,.004,.004,.006,0x332e24)
+ }
+ if(kind==='strider'){
+  oval(-.001,.005,0,.009,.0018,.0019,0x30251a)
+  oval(.007,.004,0,.003,.0019,.0024,0x764d2b)
+  for(const s of [-1,1])for(let j=0;j<3;j++){
+   const x=.005-.003*j,dx=[.01,-.003,-.017][j],w=[.007,.021,.014][j]*s
+   tube([[x,.005,0],[x+.35*dx,.008,.43*w],[x+dx,.0002,w]],[.0006,.0005,.00024],0x302416,4,j===1?6:0)
+   oval(x+dx,.0003,w,.0025,.0002,.0013,0xd4e6c9,7,3,j===1?6:0)
+  }
+ }
+ if(kind==='damselfly'){
+  oval(.007,.001,0,.008,.003,.003,0x007395)
+  for(let i=0;i<8;i++){
+   const a=-.001-i*.004
+   tube([[a,0,0],[a-.0035,0,0],[a-.004,0,0]],[.0013,.0015,.0012],i%3?0x23bed8:0x0d2636,8)
+   tube([[a-.0035,0,0],[a-.004,0,0]],.00144,0x0a3541,8)
+  }
+  for(const s of [-1,1]){
+   oval(.015,.002,.002*s,.003,.003,.0026,0x269cbe)
+   for(const j of [0,1]){
+    const x=.004+j*.007
+    oval(x,.005,.015*s,.0034,.00016,.015,0x87bdc5,9,4,7)
+    tube([[x,.005,0],[x-.002,.005,.024*s],[x,.005,.03*s]],.0002,0x264853,4,7)
+   }
+   for(let i=0;i<3;i++)tube([[.006+i*.002,0,0],[.006,-.004,.004*s],[.004,-.006,.002*s]],[.00047,.00028,.00017],0x161f20,4)
+  }
+ }
  if(kind==='rock'){
-  const g=new T.IcosahedronGeometry(1,1),p=g.attributes.position
+  const g=new T.IcosahedronGeometry(1,1),p=g.attributes.position,unique=new Map()
   for(let i=0;i<p.count;i+=3){
    const c=tint(0x746b50,.55+.65*rng())
    const a=ring(3,(_,j)=>{
     const {x,y,z}=V().fromBufferAttribute(p,i+j)
-    const d=.93+.18*sin(14*x-9*y+8*z)
-    return point([d*x,.74*d*y,.84*d*z],mix(c,0x55632f,max(0,y)*.61),4)
+    const d=.93+.105*sin(14*x-9*y+8*z),key=x+':'+y+':'+z
+    if(!unique.has(key))unique.set(key,point([d*x,.68*d*y,.84*d*z],mix(c,0x55632f,max(0,y)*.61),4))
+    return unique.get(key)
    })
    // Three's source is non-indexed triangle soup.
    tri(...a)
@@ -224,9 +319,15 @@ function benthos(kind,rng){
 function material(kind,time){
  const fish=!!fishes[kind],leaf=kind==='weeds'||kind==='pondweed'
  const mat=new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide,
-  shininess:fish?51:19,specular:fish?0x55736c:0x22281c})
+  shininess:fish?42:29,specular:fish?0x40504d:0x282c22})
  const pattern=({
-  pike:'float v=smoothstep(.55,.64,noise(q.xy*vec2(41.,74.)+vec2(2.,3.)*q.z)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.67,.65,.18),.75*v);',
+  pike:`vec2 scaleUV=q.xy*vec2(26.,41.)+vec2(2.,9.)*abs(q.z);
+   scaleUV.x+=.44*mod(floor(scaleUV.y),2.);
+   vec2 uv=fract(scaleUV)-.5;
+   uv+=.34*(vec2(hashFish(floor(scaleUV)),hashFish(floor(scaleUV).yx))-.5);
+   float spot=(1.-smoothstep(.16,.38,length(uv)+.08*noise(scaleUV*5.)))*(1.-smoothstep(.235,.37,q.x));
+   diffuseColor.rgb*=.79+.47*noise(q.xy*vec2(19.,8.)+abs(q.z)*11.);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.78,.31),spot*(.51+.43*hashFish(floor(scaleUV))));`,
   catfish:'diffuseColor.rgb*=.47+.71*noise(q.xy*31.+21.*q.z)+.82*noise(q.xy*81.);',
   perch:'diffuseColor.rgb*=1.-.69*smoothstep(.15,.78,cos(q.x*58.+2.*sin(q.y*12.)))*smoothstep(-.12,.02,q.y);'
  })[kind]||''
@@ -238,7 +339,17 @@ function material(kind,time){
    transformed.x+=.09*position.y*sin(beat*7.+swimTime*1.25+position.y*1.32);
    transformed.z+=.055*position.y*cos(beat*5.+swimTime*.86+position.y*1.72);
  `:`
-   if(region>2.5 && region<3.5)transformed.z+=position.x*.074*sin(swimTime*4.+beat+position.x*112.);
+   if(region>2.5 && region<3.5){
+    transformed.z+=position.x*.054*sin(swimTime*4.+beat+position.x*112.);
+    transformed.y+=.002*max(position.x,0.)*9.*sin(swimTime*3.+beat+position.z*33.);
+   }
+   if(region>5.5&&region<6.5)transformed.x+=abs(position.z)*.31*sin(swimTime*14.+beat);
+   if(region>6.5&&region<7.5)transformed.y+=abs(position.z)*.41*sin(swimTime*78.+beat);
+   if(region>7.5){
+    float stride=swimTime*5.+beat+position.x*183.+(position.z<0.?3.14:0.);
+    transformed.x+=abs(position.z)*.062*sin(stride);
+    transformed.y+=abs(position.z)*.047*max(0.,cos(stride));
+   }
  `
  mat.customProgramCacheKey=()=>pattern?kind:fish?'small-fish':leaf?'water-grass':'benthos'
  mat.onBeforeCompile=s=>{
@@ -261,7 +372,12 @@ function material(kind,time){
      float glitter=smoothstep(.27,.54,length(fract(field)-.5));
      diffuseColor.rgb*=1.+(.48*noise(field*.47)-.25)+.13*glitter;
     }
-    if(mark>3.5)diffuseColor.rgb*=.52+.56*noise(q.xy*6.+9.*q.z)+.49*noise(q.yz*26.+15.*q.x);
+    if(mark>1.5&&mark<2.5){
+     float ray=sin(140.*atan(q.y+.18*q.z,q.x+.33));
+     diffuseColor.rgb*=(.93+.14*ray)*(.52+.65*noise(37.*q.xy+25.*q.z));
+    }
+    if(mark>4.5||(mark>2.5&&mark<3.5))diffuseColor.rgb*=.53+.74*noise(q.xy*319.+411.*q.z)+.27*noise(q.zy*780.);
+    if(mark>3.5&&mark<4.5)diffuseColor.rgb*=.44+.53*noise(q.xy*6.+9.*q.z)+.41*noise(q.yz*26.+15.*q.x)+.29*noise(q.xy*90.+105.*q.z);
     float shimmer=sin(pool.x*.97+swimTime)+sin(pool.z*.86-swimTime*.85+sin(pool.x*.76));
     diffuseColor.rgb*=(vec3(.78,1.01,.98)+vec3(.17,.23,.18)*(1.-smoothstep(.0,.22,abs(shimmer))))*
       mix(vec3(1.),vec3(.57,.79,.93),smoothstep(3.,80.,-pool.y));
@@ -339,6 +455,39 @@ function coffer(c,bed,random){
  return [x,y,z]
 }
 
+// The two deep reaches of Long Lake curve in opposite directions. The
+// bend is part of the orbit so that a turn starts in the deepest channel.
+const track=(cat,x)=>cat?1089.87+.0103*(x-770)**2:1134.80-.021*(x-562)**2
+const grade=(cat,x)=>cat?.0206*(x-770):-.042*(x-562)
+const samples=192
+function fishPose(g,f,t,meter){
+ const {x,y,level,ax,ay,rx,ry,list,speed,phase,heights}=g
+ const lap=t*speed+phase
+ // Tie the lunge to distance along the orbit. Its decay must leave
+ // positive forward speed even with the world scale at maximum.
+ const hunt=list.at(-1).leader&&list.length>1?(.5+.5*cos(.75*lap+phase))**5:0
+ const u=lap+sin(lap*1.9)*.057+.29*hunt
+ const lead=u+f.shift+(f.leader&&list.length>1?-1.32+.79*hunt:0)
+ const a=heights?lead-.19*sin(2*lead):lead
+ const radius=heights&&f.leader?1:1+f.spread*(1+.54*hunt)+.041*sin(t+f.phase)
+ const i=rx*cos(a)*radius,j=ry*sin(a)*radius
+ const X=x+ax*i-ay*j
+ const cat=f.kind==='catfish'
+ const Y=heights?track(cat,X)+j:y+ay*i+ax*j
+ const yaw=heights?Math.atan2(ry*cos(a)-rx*sin(a)*grade(cat,X),-rx*sin(a)):
+  Math.atan2(ay,ax)+Math.atan2(ry*cos(a),-rx*sin(a))
+ let h=level,pitch=.032*cos(f.phase+t*.57)
+ if(heights){
+  const w=(a/TAU+2)%1*samples,k=Math.floor(w)
+  h=heights[k]+(heights[(k+1)%samples]-heights[k])*(w-k)
+  const rise=heights[(k+4)%samples]-heights[(k+samples-4)%samples]
+  const run=hypot(rx*sin(a),ry*cos(a))*8*TAU/samples
+  pitch+=.13*Math.tanh(rise/run)
+ }
+ h+=meter*(f.lift+.073*sin(t*.56+f.phase))
+ return [X,Y,h,yaw,pitch,.89+.17*sin(f.phase)+.19*hunt]
+}
+
 export function buildAquatic(c){
  const random=c.rng(317305),meter=1/c.unit,bed=(x,y)=>c.bedAt?.(x,y)??c.base(x,y)
  const rand=(a,b)=>a+random()*(b-a),pick=a=>a[Math.floor(random()*a.length)]
@@ -359,9 +508,9 @@ export function buildAquatic(c){
  function population(x,y,water,type,predator='',deep=false,angle=0){
   const long=water===3,linear=long||water===11
   const ax=cos(angle),ay=sin(angle)
-  const rx=deep?10:linear?6.3:rand(6.9,10.3),ry=deep?1.24:linear?3.2:rand(4.3,6.4)
+  const rx=deep?8:linear?6.3:rand(6.9,10.3),ry=deep?1.24:linear?3.2:rand(4.3,6.4)
   if(!safe(x,y)||bed(x,y)>-1.93*meter)return
-  const u=deep?predator==='catfish'?1.92:.91:predator?.413:.37
+  const u=deep?predator==='catfish'?min(1.92,8.22*c.unit):.96:predator?.413:.37
   // Keep the whole track, head and tail well inside the basin. Use
   // a safety margin for the high gradient of the banks at Long Lake.
   let floor=-Infinity
@@ -373,17 +522,17 @@ export function buildAquatic(c){
     floor=max(floor,bed(a,b))
    }
   if(!deep&&floor>-1.96*meter)return
-  const level=deep?-19.45*meter:max(floor+1.02*meter,rand(-3.44,-1.3)*meter)
+  const level=deep?-18.95*meter:max(floor+1.02*meter,rand(-3.44,-1.3)*meter)
   // At the tips of each deep-water circuit the fish turns broadside in
   // a narrow V-shaped trough. Sample the swept snout, fins and tail, and
   // ease the change of depth before it reaches either ascending bank.
   let heights
   if(deep){
    const L=u*meter
-   const table=Array.from({length:96},(_,j)=>{
-    const a=j*TAU/96,i=rx*cos(a),k=ry*sin(a)
-    const b=angle+Math.atan2(ry*cos(a),-rx*sin(a))
-    const cx=x+ax*i-ay*k,cy=y+ay*i+ax*k
+   const cat=predator==='catfish'
+   const table=Array.from({length:samples},(_,j)=>{
+    const a=j*TAU/samples,cx=x+rx*cos(a),cy=track(cat,cx)+ry*sin(a)
+    const b=Math.atan2(ry*cos(a)-rx*sin(a)*grade(cat,cx),-rx*sin(a))
     let bottom=-Infinity
     for(const t of [-.52,-.35,0,.29,.51])for(const side of [-1,0,1]){
      const left=side*(t<0?.18:.15)
@@ -392,8 +541,12 @@ export function buildAquatic(c){
     return max(level,bottom+(.34+.16*u)*meter)
    })
    heights=table.map((h,j)=>{
-    for(let i=-12;i<=12;i++)h=max(h,table[(96+j+i)%96]-.06*i*i*meter)
+    for(let i=-50;i<=50;i++)h=max(h,table[(samples+j+i)%samples]-.0019*i*i*meter)
     return h
+   }).map((h,j,profile)=>{
+    let sum=h*5
+    for(let i=1;i<=4;i++)sum+=(5-i)*(profile[(j+i)%samples]+profile[(samples+j-i)%samples])
+    return sum/25
    })
   }
   const count=type==='tench'?4:type==='bleak'?12:8
@@ -414,8 +567,8 @@ export function buildAquatic(c){
  population(288,624,17,'roach','perch')
  population(1417,876,9,'rudd','perch')
  population(785,823,11,'bleak','perch',false,.87)
- population(772,1091,3,'','catfish',true,.055)
- population(563,1133,3,'roach','pike',true,.01)
+ population(770,1091,3,'','catfish',true)
+ population(563,1135,3,'roach','pike',true)
  function scatter(x,y,water,angle=0){
   if(shoals.some(g=>hypot(g.x-x,g.y-y)<21))return
   const kind=pick(water===11?['bleak','roach']:['roach','rudd','tench','bleak','roach'])
@@ -424,6 +577,32 @@ export function buildAquatic(c){
  for(let x=c.X0+27;x<c.W;x+=34)for(let y=501;y<1160;y+=35){
   const a=x+rand(-11,11),b=y+rand(-12,12)
   if((a<593||a>1220)&&b<1070+(a>1250?100:0)&&bed(a,b)<-2.1*meter)scatter(a,b,a<600?17:9)
+ }
+ const predators=Object.fromEntries(shoals.filter(g=>g.heights).map(g=>[g.list.at(-1).kind,g]))
+ // A tracking shot from the sunlit side of the channel. A vertical
+ // phone requires more stand-off than a widescreen. When the bank is
+ // too close, arc upwards instead of pushing the lens through the bed.
+ function observe(kind,t=time.value,aspect=1.55){
+  const g=predators[kind],f=g.list.at(-1)
+  const [x,y,z]=fishPose(g,f,t,meter)
+  const d=f.length*max(kind==='catfish'?1.03:.94,1.29/(max(.4,aspect)*(aspect<1?1.64:1.25)))
+  // A landscape view stays down at the fish's level. A narrow portrait
+  // lens needs additional height, especially when the catfish turns.
+  const ceiling=(-16.1+4.7*max(0,1.3-aspect))*meter
+  // At the narrow ends of a turn, swing around the fish. Keep the
+  // lens distance constant instead of clipping its head or tail.
+  const clearance=.27*meter
+  const turn=min(1,max(0,1.2+(z-ceiling)/d))
+  const dx=d*(.065+.817*turn*turn*(3-2*turn)),a=x-dx
+  const span=d*d-dx*dx
+  let lo=0,hi=.94*sqrt(span)
+  for(let j=0;j<10;j++){
+   const r=(lo+hi)/2,b=y-r,h=z+sqrt(span-r*r)
+   if(max(bed(a,b),c.base(a,b))+clearance<min(h,ceiling))lo=r
+   else hi=r
+  }
+  const b=y-lo,h=min(z+sqrt(span-lo*lo),ceiling)
+  return [a,b,x,y,Math.atan2(z-h,hypot(a-x,b-y)),h]
  }
  const stream=c.layers.water.find(w=>+w.properties.link===11).properties.centerline
  for(let i=2;i<stream.length-1;i+=3){
@@ -438,8 +617,14 @@ export function buildAquatic(c){
   }
   scatter(a,y,3)
  }
+ const bottom={},surface={},frame=[]
+ let lastAspect
+ // Shallow-angle macro views of real patches, at a physical distance
+ // from the lens independent of the horizontal map scale.
+ const pools=[[3,563,1134.55,-PI/2],[9,1416,870,.2],[11,746,791,-.48],[17,289,617,0]]
  function garden(x,y,kind,size,h=0){
   const z=bed(x,y)
+  if(pools.some(([,a,b])=>(a-x)**2+(b-y)**2<(.64*meter)**2))return
   if(!(z<-.25*meter)||z+size*meter*(kind==='rock'?.82:1.13)>-.16)return
   patches.push({x,y,z:z+h*meter,kind,size:size*meter,angle:rand(-PI,PI),phase:rand(.72,1.3)})
   grow(kind)
@@ -472,6 +657,83 @@ export function buildAquatic(c){
   if(sin(a)>.01||abs(cos(a))>.56)garden(x,y,'rock',rand(.25,.88))
   garden(x,y,'weeds',rand(.36,.96),-.056)
  }
+ // Water-surface and benthic fauna have distinct flow and gait. A
+ // second seed keeps existing shoals and the hidden cache unchanged.
+ const detail=c.rng(5218)
+ function insect(kind,x,y,z,size,angle,phase){
+  patches.push({x,y,z,kind,size:size*meter,angle,phase})
+  grow(kind)
+ }
+ for(const p of patches.slice()){
+  if(p.kind!=='rock'||p.size<.17*meter)continue
+  const {x,y,z}=p
+  if(detail()<.26&&z>-8*meter)insect('divingBeetle',x,y,z+.29*meter,.82+.44*detail(),detail()*TAU,detail()*TAU)
+  if(!safe(x,y)||detail()>.24)continue
+  for(let j=0;j<3;j++)insect('strider',x+detail()-.5,y+detail()-.5,0,.87+.31*detail(),detail()*TAU,detail()*TAU)
+  if(detail()<.33)insect('damselfly',x,y,.24*meter,.93+.36*detail(),detail()*TAU,detail()*TAU)
+ }
+ for(const [id,x,y,angle] of pools){
+  const ax=cos(angle),ay=sin(angle)
+  const spot=(u,v)=>[x+(ax*u-ay*v)*meter,y+(ay*u+ax*v)*meter]
+  const depth=bed(x,y)
+  const view=(d,h,z)=>[...spot(0,-d),x,y,-Math.atan2(h-z,d),h*meter]
+  const compose=aspect=>{
+   const df=max(1,.745/aspect),sf=max(1,.58/aspect)
+   bottom[id]=view(.286*df,depth*c.unit+.027+.246*df,depth*c.unit+.027)
+   surface[id]=view(.166*sf,.032+.115*sf,.032)
+  }
+  compose(1)
+  frame.push(compose)
+  function put(kind,u,v,size,a,h=0){
+   const [X,Y]=spot(u,v)
+   const z=['strider','damselfly'].includes(kind)?0:bed(X,Y)
+   insect(kind,X,Y,z+h*meter,size,angle+a,detail()*TAU)
+  }
+  // An occupied burrow margin: cover behind the crayfish, an empty
+  // pearl-lined valve, two live mussels and a snail grazing in front.
+  if(id===9){
+   put('crayfish',.111,.044,1.08,-2.06)
+   put('snail',-.016,-.06,1.16,-1.68)
+   put('ramshorn',-.126,-.044,.84,.08)
+   put('mussel',-.16,.091,.97,-.45)
+   put('valve',-.054,.055,.93,.77)
+   put('divingBeetle',-.073,.135,1.1,.7,.093)
+  }else if(id===11){
+   put('crayfish',-.105,.056,.99,-.94)
+   put('snail',.158,.093,.93,-.82)
+   put('mussel',-.019,-.106,.83,-.75)
+   put('mussel',.043,.05,1.18,.92)
+   put('mussel',.12,.01,.75,-.75)
+   put('valve',.113,-.076,.93,.1)
+   put('divingBeetle',.086,.064,1.16,1.97,.078)
+  }else if(id===3){
+   put('crayfish',.058,.035,1.18,-2.53)
+   put('snail',-.119,.041,.89,-1.45)
+   put('mussel',-.04,-.11,.91,-.36)
+   put('valve',.082,-.1,1.01,-.15)
+   put('divingBeetle',-.103,.076,1.15,.7,.08)
+  }else{
+   put('crayfish',-.039,.018,1.14,-.61)
+   put('ramshorn',.128,-.076,1.01,-.28)
+   put('snail',-.143,.106,.78,-.33)
+   put('mussel',.154,.052,1.02,.72)
+   put('mussel',.179,.141,.76,-.37)
+   put('valve',-.11,-.113,.98,.15)
+   put('divingBeetle',-.015,.107,1.14,.7,.086)
+  }
+  put('strider',-.049,.017,1.18,.8)
+  put('strider',.041,-.03,1.1,2.96)
+  put('damselfly',0,.025,1.24,.4,.058)
+  for(let j=0;j<8;j++){
+   const a=PI*detail(),r=.27+.16*detail()
+   put(j%3?'weeds':'pondweed',r*cos(a),r*sin(a)+.068,.23+.39*detail(),a,-.02)
+   put('rock',r*cos(a),r*sin(a)+.044,.055+.061*detail(),a)
+  }
+  for(let j=0;j<54;j++){
+   const u=(detail()-.5)*.69,v=(detail()-.5)*.45
+   put('rock',u,v,.003+detail()**3*.016,detail()*PI)
+  }
+ }
  for(const [kind,n] of Object.entries(counts)){
   const g=fishes[kind]?fish(kind):benthos(kind,random)
   const beat=new T.InstancedBufferAttribute(new Float32Array(n),1)
@@ -483,55 +745,95 @@ export function buildAquatic(c){
   meshes[kind]=obj;c.group.add(obj)
  }
  const batches=Object.values(meshes)
+ // One instanced pass for soft contact shadows. Only the nearest
+ // creatures, shells and stones are wide enough to leave a visible mark.
+ const shadows=new T.InstancedMesh(new T.PlaneGeometry(2,2).rotateX(-PI/2),
+  new T.ShaderMaterial({transparent:true,depthWrite:false,
+   vertexShader:`varying vec2 v;
+    void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
+   fragmentShader:`varying vec2 v;
+    void main(){gl_FragColor=vec4(.042,.048,.031,.50*(1.-smoothstep(.05,1.,dot(v,v))));}`
+  }),256)
+ shadows.name='Shadows on the sediment'
+ shadows.instanceMatrix.setUsage(T.DynamicDrawUsage)
+ shadows.userData.passable=true;shadows.frustumCulled=false
+ c.group.add(shadows)
+ const shadeRadius={crayfish:[.116,.062],snail:[.049,.028],ramshorn:[.045,.023],mussel:[.078,.044],valve:[.076,.042],rock:[1.29,1.05]}
+ const cells=new Map(),tile=56
+ const key=(x,y)=>1024*x+y
+ for(const p of patches){
+  const k=key(Math.floor(p.x/tile),Math.floor(p.y/tile))
+  if(!cells.has(k))cells.set(k,[])
+  cells.get(k).push(p)
+ }
  function place(kind,x,y,z,size,yaw,pitch,seed){
   const o=meshes[kind]
   rotation.set(0,yaw,pitch)
   m.compose(v.set(x,z,-y),q.setFromEuler(rotation),s.setScalar(size))
   o.setMatrixAt(o.count,m)
   o.geometry.attributes.beat.setX(o.count++,seed)
+  const radii=shadeRadius[kind]
+  if(radii&&shadows.count<shadows.instanceMatrix.count&&v.distanceToSquared(eye)<144){
+   const dx=radii[0]*size,dz=radii[1]*size
+   // Keep the darkening on the ground, not halfway up a steep bank.
+   if(abs(bed(x+dx,y)-z)<.045*meter&&abs(bed(x,y+dz)-z)<.045*meter){
+    v.y+=.001*meter
+    shadows.setMatrixAt(shadows.count++,m.compose(v,q,s.set(dx,1,dz)))
+   }
+  }
  }
- const frustum=new T.Frustum(),vp=new T.Matrix4(),bound=new T.Sphere()
+ const eye=V(),frustum=new T.Frustum(),vp=new T.Matrix4(),bound=new T.Sphere()
  function update(camera,t){
   const cx=camera.position.x,cy=-camera.position.z,cz=camera.position.y
   time.value=t
+  if(camera.isPerspectiveCamera&&camera.aspect!==lastAspect){
+   lastAspect=camera.aspect
+   for(const compose of frame)compose(max(.4,lastAspect))
+  }
   c.group.visible=cz<38&&cy>410&&cy<1230
   if(!c.group.visible)return
   for(const o of batches)o.count=0
   camera.updateMatrixWorld?.()
   if(camera.isCamera)frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-  for(const p of patches){
+  eye.copy(camera.position)
+  shadows.count=0
+  const tx=Math.floor(cx/tile),ty=Math.floor(cy/tile)
+  for(let i=tx-1;i<=tx+1;i++)for(let j=ty-1;j<=ty+1;j++)
+  for(const p of cells.get(key(i,j))||[]){
    const {kind,x,y,z,size,angle,phase}=p
    if((cx-x)**2+(cy-y)**2+(cz-z)**2>(kind==='weeds'||kind==='pondweed'?2600:1030))continue
    bound.center.set(x,z,-y)
-   bound.radius=size*1.18
+   const bug=kind==='strider'||kind==='divingBeetle'||kind==='damselfly'
+   bound.radius=bug?.2*meter:size*1.18
    if(camera.isCamera&&!frustum.intersectsSphere(bound))continue
-   const moving=kind==='crayfish'||kind==='snail'
-   const step=moving?.048*meter*sin(t*(kind==='crayfish'?.74:.13)+angle):0
-   place(kind,x+step*cos(angle),y+step*sin(angle),z,size,angle,0,phase)
+   if(bug){
+    // Pause, then skim forward with the stroke; near the surface the
+    // dragonfly hovers between darts while the beetle swims an ellipse.
+    const fly=kind==='damselfly',surface=kind==='strider'
+    const k=t*(fly?1.7:surface?1.12:.87)+phase
+    const a=angle+k+(surface?.44:.3)*sin(2*k)
+    const r=(fly?.055:surface?.031:.084)*meter
+    const rise=surface?0:meter*(fly?.014:.027)*sin(k*2)
+    place(kind,x+r*cos(a),y+r*sin(a),z+rise,size,a+PI/2,fly?.03:.09*sin(a)*Number(!surface),phase)
+    continue
+   }
+   if(kind==='crayfish'||kind==='snail'||kind==='ramshorn'){
+    const crawl=kind==='crayfish'
+    const step=(crawl?.023:.014)*meter*sin(t*(crawl?.67:.108)+phase)
+    const u=x+step*cos(angle),v=y+step*sin(angle)
+    place(kind,u,v,bed(u,v),size,angle+(crawl?.084:.038)*sin(t*.54+phase),0,phase)
+   }else place(kind,x,y,z,size,angle,0,phase)
   }
+  shadows.visible=shadows.count>0
+  shadows.instanceMatrix.needsUpdate=shadows.visible
   for(const school of shoals){
-   const {x,y,level,ax,ay,rx,ry,list,speed,phase,heights}=school
-   if((cx-x)**2+(cy-y)**2+(cz-level)**2>5184)continue
-   const lap=t*speed+phase
-   // An infrequent sprint follows the shoal. The small fish fan out
-   // before the pursuer can close the gap. No individual is consumed.
-   const hunt=list.at(-1).leader&&list.length>1?(.5+.5*cos(.285*t+phase))**5:0
-   const u=lap+sin(lap*1.9)*.057+.29*hunt
-   for(const f of list){
-    const a=u+f.shift+(f.leader&&list.length>1?-1.32+.79*hunt:0)
-    const radius=heights&&f.leader?1:1+f.spread*(1+.54*hunt)+.041*sin(t+f.phase)
-    const i=rx*cos(a)*radius,j=ry*sin(a)*radius
-    const yaw=Math.atan2(ay,ax)+Math.atan2(ry*cos(a),-rx*sin(a))
-    let h=level
-    if(heights){
-     const v=(a/TAU+2)%1*96,k=Math.floor(v)
-     h=heights[k]+(heights[(k+1)%96]-heights[k])*(v-k)
-    }
-    h+=meter*(f.lift+.097*sin(t*.56+f.phase))
-    bound.center.set(x+ax*i-ay*j,h,-y-ay*i-ax*j)
+   if((cx-school.x)**2+(cy-school.y)**2+(cz-school.level)**2>5184)continue
+   for(const f of school.list){
+    const [x,y,z,yaw,pitch,beat]=fishPose(school,f,t,meter)
+    bound.center.set(x,z,-y)
     bound.radius=.7*f.length
     if(camera.isCamera&&!frustum.intersectsSphere(bound))continue
-    place(f.kind,bound.center.x,-bound.center.z,h,f.length,yaw,.032*cos(f.phase+t*.57),.89+.17*sin(f.phase)+.19*hunt)
+    place(f.kind,x,y,z,f.length,yaw,pitch,beat)
    }
   }
   for(const o of batches){
@@ -539,5 +841,5 @@ export function buildAquatic(c){
    if(o.visible)o.instanceMatrix.needsUpdate=o.geometry.attributes.beat.needsUpdate=true
   }
  }
- return {update,views,counts,shoals,patches,chest}
+ return {update,views,observe,bottom,surface,counts,shoals,patches,chest}
 }

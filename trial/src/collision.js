@@ -16,7 +16,7 @@ function solids(group){
  group.traverse(mesh=>{
   if(!mesh.isMesh||mesh.userData.foliage||mesh.userData.passable||
     mesh.material.transparent&&!mesh.material.depthWrite)return
-  const g=mesh.geometry,indices=g.index?.array,pos=g.attributes.position
+  const g=mesh.userData.collisionGeometry??mesh.geometry,indices=g.index?.array,pos=g.attributes.position
   const count=mesh.isInstancedMesh?mesh.count:1
   n+=(indices?.length??pos.count)*count
   parts.push({mesh,indices,pos,count})

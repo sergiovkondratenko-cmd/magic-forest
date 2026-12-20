@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {denGrain} from './den-grain.js'
 import {buildKits} from './den-animals.js'
+import {arch,workroom,roomWidth} from './hare-workroom.js'
 
 // Illustration 4, viewed from the south. The dining area and the smaller
-// pantry occupy the upper level. The sleeping rooms are below. Dimensions are local to the burrow. The
+// pantry adjoin the mother’s workroom. The nursery is downstairs. The
 // entrance at the front of the stump stays fixed as the rooms are resized.
 export function buildRabbitHome(c){
   const [cx,cy]=c.sites[25],[dx,dy]=c.sites[26]
@@ -22,6 +23,7 @@ export function buildRabbitHome(c){
   const cast=(x,v,r)=>shadows.push([x,v,r])
   const lamps=[[-4.45,6.96,-2.05],[6.35,6.73,-2.48],[2.64,5.68,front-1.65]]
   lamps.push([-7.18,4.93-drop,-4.82],[5.94,5.29-drop,1.16],[-8.86,6.71,3.06])
+  lamps.push([21.55,6.98,-.83],[28.4,5.08,5.84])
   const positions=[],colors=[],faces=[]
   const tints=new Map()
   const getColor=tone=>{
@@ -32,19 +34,21 @@ export function buildRabbitHome(c){
   // the mesh, ensuring no sunlight or shadow from the surface can leak in.
   function vertex(x,h,z,nx,ny,nz,tone,gain=1,lit=false){
     const C=getColor(tone)
-    let light=.25+.09*ny
+    let light=.098+.071*ny
     for(const [lx,lh,lz] of lamps){
       if((lh<0)!==(h<0)&&x>stairs.right)continue
       const u=lx-x,b=lh-h,d=lz-z,q=u*u+b*b+d*d
-      light+=(.38+.86*max(0,(u*nx+b*ny+d*nz)/Math.sqrt(.01+q)))/(1+q*.025)
+      const spill=(x<14)!==(lx<14) ? .12 : 1
+      light+=spill*(.27+1.93*max(0,(u*nx+b*ny+d*nz)/Math.sqrt(.01+q)))/(1+q*.069)
     }
-    const strength=gain*(lit?1.55:min(1.64,light))
+    const strength=gain*(lit?1.55:min(1.88,light))
     colors.push(C.r*strength,C.g*strength*(lit?1:.86),C.b*strength*(lit?1:.68))
     positions.push(x,h,z)
     return positions.length/3-1
   }
-  function strip(a,b){
+  function strip(a,b,opening=false){
     for(let i=0;i<a.length;i++){
+      if(opening&&i>=arch.start&&i<arch.end)continue
       const j=(i+1)%a.length
       faces.push(a[i],a[j],b[i],b[i],a[j],b[j])
     }
@@ -84,6 +88,7 @@ export function buildRabbitHome(c){
     return [(sin(a)<0?west:width)*f(sin(a)),(z<0?rear:front+1.12)*z]
   }
   let old
+  const rim=[]
   for(let i=0;i<=29;i++){
     const a=max(0,i-11)/18*PI*.5
     const h=size*(i<11?.51*i/11:.51+.49*sin(a))
@@ -97,7 +102,8 @@ export function buildRabbitHome(c){
       row.push(vertex(x,b,z,-sin(theta)*cos(a),-sin(a),-cos(theta)*cos(a),
         '#b17b49',(.77+.2*rnd())*min(1,.55+.25*b)))
     }
-    if(old)strip(old,row)
+    if(i<=arch.top)rim.push(row)
+    if(old)strip(old,row,i<=arch.top)
     old=row
   }
   ball('#936236',1.77,size*.51,-6.57,1.65,size*.71,4.13,[.02,0,-.079])
@@ -122,16 +128,44 @@ export function buildRabbitHome(c){
     }
   }
   for(const loc of lamps)lamp(...loc)
+  // Draw all flame haloes together. They are depth-tested in the room
+  // and at the portal so a lantern never shines through a solid wall.
+  const glow=new T.InstancedMesh(new T.PlaneGeometry(1,1),new T.ShaderMaterial({
+    depthWrite:false,transparent:true,blending:T.AdditiveBlending,
+    vertexShader:`varying vec2 spot;
+      void main(){
+        spot=position.xy*2.;
+        vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+        p.xy+=position.xy*instanceMatrix[0].x;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`varying vec2 spot;
+      void main(){
+        float d=dot(spot,spot);
+        gl_FragColor=vec4(1.,.39,.071,.37*exp(-6.*d)+.16*exp(-18.*d));
+        #include <colorspace_fragment>
+      }`
+  }),lamps.length)
+  glow.userData.passable=true
+  glow.frustumCulled=false
+  for(const [i,[x,h,z]] of lamps.entries())glow.setMatrixAt(i,m.makeScale(4.86*S,1,1)
+    .setPosition(cx+x*S,z0+h*S,-cy+z*S))
+  group.add(glow)
 
-  // Four young rabbits sit around the left-hand table, the larger rabbit
-  // in the other room guards the provisions. Each has a different pose.
+  // Reuse the exact edges of the missing wall patch. The east passage,
+  // mother's room and its furniture belong to the same collision mesh.
+  workroom({rim,vertex,faces,box,ball,disk,connect,block,cast,size,rnd:c.rng(2365)})
+
+  // Four diners and the youngster guarding the pantry from page 4.
   const kits=[
     [-7.18,-1.06,.87,1.83,'#eec789',.09],[-5.97,-4.42,.93,.45,'#deb170',-.14],
     [-3.47,-4.59,.81,-.45,'#efc891',.16],[-1.64,-1.67,.86,-1.70,'#e0b578',.21],
-    [4.55,-3.52,1.23,-.81,'#efc688',-.27]
+    [4.55,-3.52,1.11,-.81,'#d5a16d',-.27]
   ]
-  const update=buildKits(c,group,cx,cy,z0,S,kits,true)
+  const mother=[25.45,1.4,1.50,-.913,'#ac7850',.07,'mother']
+  const update=buildKits(c,group,cx,cy,z0,S,[...kits,mother],true)
   for(const [x,z,k] of kits)block(x,z,k*1.03)
+  block(mother[0],mother[1],1.87)
   const tx=-4.40,tz=-2.11
   disk('#78411e',tx,1.36,tz,2.08,.32)
   disk('#c78a43',tx,1.53,tz,2.05,.115)
@@ -198,7 +232,8 @@ export function buildRabbitHome(c){
   const shade=(x,z,level)=>{
     let k=.94+.09*rnd()
     for(const [sx,sz,sr] of (level? sleeping:shadows))k*=1-.61*Math.exp(-1.45*((x-sx)**2+(z-sz)**2)/(sr*sr))
-    return k*(1-.55*min(1,bounds(x,z)))
+    const edge=level||x<10?bounds(x,z):min(bounds(x,z),abs(z-arch.centre)/roomWidth(x))
+    return k*(1-.64*min(1,edge))
   }
   const {x:sx,top,bottom,left,right}=stairs
   const steps=14,run=top-bottom
@@ -303,6 +338,7 @@ export function buildRabbitHome(c){
     plane(x0,x1,v0,v1,0,1,false)
     plane(x0,x1,v0,v1,-.51,-1,true)
   }
+  plane(14,33,-8,11,0,1,false)
   for(const u of [left,right])box('#784029',u,-.27,(top+bottom)/2,.18,.56,run)
   for(const v of [top,bottom])box('#875732',sx,-.26,v,4.6,.55,.14)
   for(const u of [-8.62,1.05,8.55])box('#704022',u,-.73,0,.57,.59,front+rear+4)
@@ -321,7 +357,8 @@ export function buildRabbitHome(c){
 
   const walk=(a,b,zEye=z0+eye)=>{
     const [x,v]=local(a,b)
-    if(bounds(x,v)>.78)return null
+    const east=x>10&&x<31.42&&abs(v-arch.centre)<roomWidth(x)-.88
+    if(bounds(x,v)>.78&&!(east&&zEye>=z0))return null
     if(v>bottom&&v<top&&x>left&&x<right){
       if(x<left+.42||x>right-.42)return null
       const h=z0+S*stairHeight(v)
@@ -339,15 +376,22 @@ export function buildRabbitHome(c){
     for(const [u,z,r] of obstacles)if(hypot(x-u,v-z)<r+.31)return null
     return z0
   }
-  const contains=(a,b,z)=>z>lower-.41&&z<z0+H+.47&&bounds(...local(a,b))<1.08
+  const contains=(a,b,z)=>{
+    if(z<=lower-.41||z>=z0+H+.47)return false
+    const [x,v]=local(a,b)
+    return bounds(x,v)<1.08||(z>z0-.05&&x>10&&x<32.6&&abs(v-arch.centre)<roomWidth(x)+.28)
+  }
   const route=[[0,front-1.72],[0,front-3.1],[-.45,2.41],[2.3,1.23],[5.2,.97],[5.2,-.82],
     [5.2,3.41],[0,5.24],[sx,5.24],[sx,top],[sx,0],[sx,bottom],[sx,-6.04],
     [-8.73,-6.04],[-8.73,-1.25],[0,1]].map(([x,v],i)=>[...place(x,v),z0+S*(i<10?0:i<12?stairHeight(v):-drop)])
+  const eastPath=[[4.3,2.42],[9.15,arch.centre],[13.5,arch.centre],[16.5,arch.centre],[17.99,1.95]]
+  const motherRoute=route.slice(0,2).concat(eastPath.map(([x,v])=>[...place(x,v),z0]))
+  const motherView=[...place(...eastPath.at(-1)),...place(...mother),Math.atan2(3.24*S-eye,7.48*S),0]
   const lowerView=[...place(-8.63,-.76),...place(2,-2.18),Math.atan2(1.57*S-eye,10.7*S),0]
   const start=min(front-2.78,7.54)
   const view=[...place(-.47,start),...place(-1.26,-2.66),Math.atan2(2.61*S-eye,(start+2.66)*S),0]
   const outside=(x,y)=>abs(x-dx)<1.53*S&&y>dy-3.72*S&&y<dy+1
   const inside=(x,y)=>abs(x-dx)<1.38*S&&y<dy+2.22*S
   const exit=[dx,dy-max(6*S,5.1),dx,dy-15,0,0]
-  return {view,lowerView,levels:[z0,lower],update,walk,contains,route,entry:route[0],exit,inside,outside,kits:kits.length}
+  return {view,lowerView,motherView,motherRoute,levels:[z0,lower],update,walk,contains,route,entry:route[0],exit,inside,outside,kits:kits.length,residents:kits.length+1}
 }

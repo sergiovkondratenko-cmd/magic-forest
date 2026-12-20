@@ -89,7 +89,7 @@ export function makeWorld(scene,settings,render=true){
   return Math.abs(p.y-90)<17&&Math.abs(p.z-ctx.caves.entry[2])<27&&p.x>893&&p.x<925
  }
  function support(x,y,p){
-  if(p.cabin)return ctx.cabin.walk(x,y)
+  if(p.cabin)return ctx.cabin.walk(x,y,p.z,p.flight)
   if(p.mole)return ctx.mole.walk(x,y)
   if(p.rabbit)return ctx.views.rabbit.walk(x,y,p.z)
   if(portal(p))return x>=905?ctx.caves.walk(x,y):walk(x,y)

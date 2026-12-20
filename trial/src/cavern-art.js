@@ -1,3 +1,4 @@
+import {springWater} from './mine-spring.js'
 import {slatePhoto} from './photos.js'
 import * as T from 'three'
 
@@ -11,7 +12,7 @@ function frame([x,y,z],a=0){
   const c=cos(a),s=sin(a)
   return (u,v,w=0)=>[x+s*u+c*v,y-c*u+s*v,z+w]
 }
-const stone=0,timber=1,paint=2,iron=3,fire=4,jewel=5,water=6
+const stone=0,timber=1,paint=2,iron=3,fire=4,jewel=5,ember=7
 const wood=['#8c502b','#874625','#a26432','#66351f','#724124','#a15e29']
 const slate=['#68555a','#554958','#664c49','#917760','#736270','#9b7862']
 const brass='#cc944a',metal='#494359',coal='#251c2c',flame='#ffca64'
@@ -22,21 +23,25 @@ export function cavernArt(group,random){
   const pick=list=>list[floor(random()*list.length)]
   const cells=new Map(),colors=new Map(),lights=[],glows=[]
   const key=(x,y)=>floor(x/100)+48*floor(y/100)
-  let actor=null
-  function tri(a,b,c,tint,kind=stone){
+  const clock={value:0},falls=[]
+  // Index shared corners within each face. Lighting is evaluated per
+  // vertex, so a quad needs four samples, even with flat-shaded stone.
+  function face(a,b,c,d,tint,kind){
     const k=key(a[0],a[1])
-    if(!cells.has(k))cells.set(k,{points:[],albedo:[],kinds:[],motion:[]})
-    const {points,albedo,kinds,motion}=cells.get(k)
+    if(!cells.has(k))cells.set(k,{points:[],albedo:[],kinds:[],indices:[]})
+    const {points,albedo,kinds,indices}=cells.get(k)
     if(!colors.has(tint))colors.set(tint,new T.Color(tint))
     const {r,g,b:blue}=colors.get(tint)
-    for(const p of [a,b,c]){
+    const j=kinds.length
+    indices.push(j,j+1,j+2)
+    if(d)indices.push(j+2,j+3,j)
+    for(const p of d?[a,b,c,d]:[a,b,c]){
       points.push(p[0],p[2],-p[1])
       albedo.push(r,g,blue);kinds.push(kind)
-      if(actor)motion.push(p[0]-actor[0],p[2]-actor[2],actor[1]-p[1],actor[0]+actor[1])
-      else motion.push(0,0,0,0)
     }
   }
-  function quad(a,b,c,d,tint,kind=stone){tri(a,b,c,tint,kind);tri(c,d,a,tint,kind)}
+  function tri(a,b,c,tint,kind=stone){face(a,b,c,null,tint,kind)}
+  function quad(a,b,c,d,tint,kind=stone){face(a,b,c,d,tint,kind)}
   function light(p,strength,blue=false,size=0){
     lights.push([p[0],p[2],-p[1],strength,blue])
     if(size)glows.push([p,size,blue])
@@ -70,12 +75,16 @@ export function cavernArt(group,random){
   const log=(a,b,r,tint=pick(wood))=>pole(a,b,r,r*.91,tint)
   const rod=(a,b,r,tint=metal)=>pole(a,b,r,r,tint,iron,5)
   function bulb(p,rx,ry,rz,tint,kind=paint,n=7){
-    const ring=(j,t,h)=>plus(p,rx*t*cos(j*tau/n),ry*t*sin(j*tau/n),h*rz)
+    const bands=n<7?3:5
+    const ring=(j,k)=>{
+      const a=tau*j/n,h=PI*(k/bands-.5)
+      const t=cos(h)*(kind===stone?1+.141*sin(a*3+h*4+p[0])+.057*cos(a*7+h+p[1]):1)
+      return plus(p,rx*t*cos(a),ry*t*sin(a),sin(h)*rz)
+    }
     for(let j=0;j<n;j++){
-      const a=ring(j,.82,-.58),b=ring(j+1,.82,-.58),c=ring(j+1,1,.15),d=ring(j,1,.15)
-      tri(up(p,-rz),b,a,tint,kind)
-      quad(a,b,c,d,tint,kind)
-      tri(d,c,up(p,rz),tint,kind)
+      tri(up(p,-rz),ring(j+1,1),ring(j,1),tint,kind)
+      for(let k=1;k<bands-1;k++)quad(ring(j,k),ring(j+1,k),ring(j+1,k+1),ring(j,k+1),tint,kind)
+      tri(ring(j,bands-1),ring(j+1,bands-1),up(p,rz),tint,kind)
     }
   }
   function lantern(p,a){
@@ -114,44 +123,6 @@ export function cavernArt(group,random){
   }
   function stalactite(p,h){
     pole(up(p,1),plus(p,R(-.4,.4),R(-.5,.5),-h),h*.19,0,pick(slate),stone)
-  }
-  function dwarf(p,a,index){
-    actor=p
-    // Soft conical hats, leather belts and bright, bulbous noses echo p. 18.
-    const f=frame(p,a+PI),cloth=pick(['#326e68','#596992','#517553','#a85135','#894847'])
-    const hat=pick(['#ab2523','#b74223','#ab4537','#bd272b']),beard=index?'#cac2b0':'#f6ecdc'
-    const skin='#e9a474',boots='#47272a'
-    for(const s of [-1,1]){
-      bulb(f(.54*s,-.24,.31),.51,.72,.49,boots)
-      pole(f(.52*s,0,.42),f(.46*s,0,1.65),.38,.49,'#514052',paint)
-      pole(f(1*s,0,2.86),f(s*1.40,-.42,1.86),.45,.32,cloth,paint)
-      bulb(f(1.42*s,-.42,1.81),.35,.35,.4,skin)
-    }
-    pole(f(0,0,1.1),f(0,0,3.3),1.29,.95,cloth,paint,10)
-    pole(f(0,0,1.64),f(0,0,1.98),1.25,1.2,boots,paint,10)
-    box(f,0,-1.21,1.77,.55,.19,.42,brass,iron)
-    bulb(f(0,0,3.77),1.04,1.02,1.21,skin,paint,10)
-    for(const s of [-1,1]){
-      bulb(f(s*.97,0,3.72),.33,.31,.39,skin)
-      bulb(f(s*.4,-.881,4.01),.124,.106,.19,'#281c29')
-      bulb(f(s*.4,-.985,4.08),.039,.035,.059,'#fff4d2',fire,4)
-      pole(f(s*.86,-.36,3.94),f(s*.84,-.72,2.78),.23,.42,beard,paint)
-    }
-    for(let i=-3;i<=3;i++){
-      const x=.249*i
-      pole(f(x,-.96+x*x*.38,3.35),f(.8*x,-1.23,1.99+x*x*1.28+R(0,.19)),.414,0,beard,paint)
-    }
-    bulb(f(0,-1,3.66),.393,.44,.348,'#ed8556')
-    pole(f(0,0,4.23),f(0,0,4.59),1.32,1.16,hat,paint,10)
-    pole(f(0,0,4.55),f(.27,.12,5.94),1.15,.51,hat,paint,10)
-    pole(f(.27,.12,5.94),f(.91,.28,6.92),.52,.03,hat,paint,8)
-    if(index===0){
-      rod(f(1.42,-.4,1.7),f(1.42,-.4,1.42),.072,brass)
-      pole(f(1.42,-.4,.49),f(1.42,-.4,1.39),.31,.34,flame,fire)
-      for(const z of [.48,1.36])pole(f(1.42,-.4,z),f(1.42,-.4,z+.12),.41,.41,metal,iron)
-      light(f(1.42,-.4,1.23),.57,false,2.8)
-    }
-    actor=null
   }
   function home(p,a,inset,i){
     const f=frame(p,a),front=inset?-1.05:-4.35
@@ -220,21 +191,45 @@ export function cavernArt(group,random){
       for(let k=-2;k<=2;k++){
         const x=k*1.74
         if((j+i)%3===0){
-          bulb(f(x,-.52,z+.77),.98,.68,.71,'#dc9438',paint)
+          bulb(f(x,-.52,z+.77),.891,.667,.621,'#c3843d',paint,11)
           for(let m=-1;m<=1;m++)rod(f(x+m*.4-.09,-1.18,z+1.09),f(x+m*.4+.13,-1.01,z+1.33),.074,'#fce59e')
         }else if((j+i)%3===1){
-          pole(f(x,-.39,z+.12),f(x,-.39,z+1.7),.77,.73,pick(['#994645','#7a963f','#bb6539','#bb8930']),paint)
-          pole(f(x,-.39,z+1.61),f(x,-.39,z+1.85),.75,.72,'#d0ba91',paint)
-          box(f,x,-1.04,z+1.02,.83,.16,.43,'#eee0b4',paint)
+          const tint=pick(['#74403b','#707e41','#a95532','#936421'])
+          if(!i&&j===1&&!k)continue // the carrier's landing for apple crates
+          pole(f(x,-.39,z+.18),f(x,-.39,z+1.231),.62,.716,tint,paint,12)
+          pole(f(x,-.39,z+1.23),f(x,-.39,z+1.51),.716,.51,tint,paint,12)
+          pole(f(x,-.39,z+1.51),f(x,-.39,z+1.69),.556,.491,'#ab8a61',timber,12)
+          box(f,x,-1.053,z+.98,.612,.068,.392,'#d8c18d',paint)
+          for(let g=0;g<2;g++)box(f,x,-1.099,z+1.045-g*.139,.426,.019,.038,'#684438',paint)
         }else{
-          pole(f(x,-.52,z+.13),f(x,-.52,z+.98),.52,.86,'#bb7b43')
-          for(let m=-1;m<=1;m++)bulb(f(x+m*.46,-.6,z+1.15),.35,.44,.36,pick(['#bd2932','#9fb32e','#e68d23']),paint,5)
+          pole(f(x,-.52,z+.18),f(x,-.52,z+.934),.529,.819,'#92542c',timber,10)
+          for(let m=0;m<3;m++){
+            const h=z+.25+m*.314,r=.614+.111*m
+            pole(f(x,-.52,h),f(x,-.52,h+.058),r,r,'#c28a4a',timber,10)
+          }
+          for(let m=-1;m<=1;m++){
+            const dx=x+m*.46,y=-.594+.13*m
+            bulb(f(dx,y,z+1.15),.347,.359,.343,pick(['#a53b32','#849640','#cd7f2c']),paint,8)
+            log(f(dx,y,z+1.452),f(dx+.044,y,z+1.601),.032,'#684927')
+          }
         }
       }
     }
-    for(const x of [-3.62,3.52]){
-      pole(f(x,-3.3,-.18),f(x,-3.3,3.2),1.43,1.4,pick(wood),timber,10)
-      for(const z of [.35,2.75])pole(f(x,-3.3,z),f(x,-3.3,z+.28),1.48,1.48,metal,iron,10)
+    for(const x of [-3.61,3.52]){
+      const tint=pick(wood),height=i?3.16:1.89
+      const stave=t=>f(x,-3.14,height*t)
+      pole(stave(0),stave(.5),1.128,1.324,tint,timber,14)
+      pole(stave(.5),stave(1),1.324,1.113,tint,timber,14)
+      for(const t of [.05,.464,.899]){
+        const r=t>.25&&t<.74?1.344:1.204
+        pole(stave(t),stave(t+.064),r,r,metal,iron,14)
+      }
+      for(let j=0;j<14;j++){
+        const a=tau*j/14
+        const at=(r,h)=>f(x+r*cos(a),-3.14+r*sin(a),h*height)
+        log(at(1.128,0),at(1.324,.5),.031,'#482a1a')
+        log(at(1.324,.5),at(1.113,1),.031,'#482a1a')
+      }
     }
     lantern(f(0,-2.5,9.44),a)
   }
@@ -262,10 +257,21 @@ export function cavernArt(group,random){
     box(f,-1.72,-.81,4.79,3.36,2.03,.54,'#736479',iron)
     if(furnace){
       const x=-3.6,y=-3.26
-      pole(f(x,y,0),f(x,y,3),1.08,1.55,metal,iron,8)
+      pole(f(x,y,0),f(x,y,.6),1.18,1.01,metal,iron,16)
+      pole(f(x,y,.6),f(x,y,2.7),1.01,1.44,'#46414a',iron,16)
+      pole(f(x,y,2.668),f(x,y,2.919),1.514,1.53,metal,iron,16)
+      pole(f(x,y,2.92),f(x,y,2.96),1.384,1.38,'#ff6628',fire,16)
+      for(let j=0;j<16;j++){
+        const a=tau*j/16,u=cos(a),v=sin(a)
+        rod(f(x+u,y+v,.6),f(x+u*1.43,y+v*1.43,2.736),.059)
+        bulb(f(x+u*1.29,y+v*1.29,2.917),.308,.312,.178,'#433735',stone,6)
+      }
       for(let j=0;j<8;j++){
-        const t=f(x+R(-.96,.96),y+R(-.9,.9),3)
-        pole(t,up(t,R(.64,2.42)),.65,0,pick(['#ff9c27','#ff5014','#ffbc44']),fire,5)
+        const t=f(x+R(-.912,.912),y+R(-.884,.884),2.836)
+        const h=R(.542,1.694),color=pick(['#ff9021','#fb5014','#ffa32d'])
+        const mid=plus(t,.096*cos(j),.089*sin(j),h*.612)
+        pole(t,mid,.451,.195,color,ember,7)
+        pole(mid,plus(t,.223*sin(j*2),.225*cos(j*3),h),.195,.012,'#ed5519',ember,7)
       }
       light(f(x,y,4.33),1.51,false,6.7)
     }
@@ -308,7 +314,7 @@ export function cavernArt(group,random){
     const f=frame(p,a),n=19
     const edge=(i,r,z)=>f(r*cos(i*tau/n),r*sin(i*tau/n),z)
     for(let i=0;i<n;i++){
-      tri(up(p,.62),edge(i,7.48,.62),edge(i+1,7.48,.62),'#3ee3da',water)
+      tri(up(p,.03),edge(i,7.48,.03),edge(i+1,7.48,.03),'#346168',stone)
       const r=R(1.25,2)
       bulb(edge(i,7.41,.41),r,r,R(.78,1.42),pick(slate),stone,5)
     }
@@ -316,29 +322,33 @@ export function cavernArt(group,random){
       const a=-.83+j*.166
       const h=4.24+R(0,2)+4.72*cos(a*2)
       const p=f(6.64*sin(a),6.64*cos(a))
-      pole(p,up(p,h),1.7,1.41,pick(slate),stone)
+      const tint=pick(slate)
+      bulb(up(p,h*.43),2.13,1.79,h*.71,tint,stone,9)
+      bulb(up(p,h*.82),1.52,1.58,h*.25,tint,stone,8)
       if(j<3||j>7)gem(up(p,h-1.32),R(1.7,4.33))
     }
-    for(let j=-2;j<=2;j++){
-      const x=.52*j,h=7.67+.5*cos(j)
-      for(let i=0;i<8;i++){
-        const t=i/8,s=(i+1)/8
-        const at=t=>f(x,5.71-5.18*t,h-(h-.67)*t*t)
-        pole(at(t),at(s),.32,.36,'#5ccce2',water,4)
-      }
-      bulb(f(x,.56,.73),.73,.95,R(.33,.71),'#def6e4',water,6)
+    // Keep the seed consumed by the old splash fans isolated from the
+    // rest of the cave's dressings. This private stream drives the spray.
+    let state=0
+    for(let j=0;j<5;j++)state^=floor(random()*0xffffffff)
+    const stream=()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296)
+    for(let j=0;j<72;j++){
+      const a=stream()*tau,r=5.3+stream()*1.31
+      const q=f(r*cos(a),r*sin(a),.34)
+      bulb(q,.12+stream()*.73,.2+stream()*.67,.18+stream()*.65,
+        j%3?'#4c5a3f':'#536461',stone,7)
     }
+    falls.push(springWater(group,f,stream,clock))
     light(f(0,3,4),3.12,true,5.6)
   }
 
   // Bake two diffuse falloff fields (lamps and crystals) into the stone.
   // This preserves local colour at every scale with no per-lamp draw calls.
   function finish(){
-    const clock={value:0}
     const solid=new T.ShaderMaterial({
       side:T.DoubleSide,uniforms:{clock,wall:{value:slatePhoto}},
       vertexShader:`
-        uniform float clock; attribute vec4 motion; attribute vec3 ore;
+        uniform float clock; attribute vec3 ore;
         attribute float kind;
         attribute vec2 radiance;
         varying vec3 pos,base;
@@ -346,15 +356,10 @@ export function cavernArt(group,random){
         varying float surface;
         void main(){
           pos=position;base=ore;surface=kind;spill=radiance;
-          if(motion.w>0.){
-            float t=clock*1.83+motion.w;
-            float head=smoothstep(2.75,3.6,motion.y);
-            float turn=.4*sin(t*.51)*head;
-            pos.xz+=(mat2(cos(turn),sin(turn),-sin(turn),cos(turn))-mat2(1.))*motion.xz;
-            float arm=smoothstep(1.12,1.4,length(motion.xz))*(1.-smoothstep(2.2,3.1,motion.y));
-            pos.y+=sin(t)*.068*smoothstep(1.,3.,motion.y)+arm*(.24+.24*sin(1.8*t));
-            pos.x+=.025*motion.y*cos(t*.65);
-            pos.z+=.04*motion.y*sin(t*.54);
+          if(kind>6.5){
+            float w=clock*8.1+position.y*3.23+position.z*2.47;
+            pos.xz+=vec2(cos(w),sin(w*.8))*.104;
+            pos.y+=.233*sin(w)*sin(clock*5.1+position.x);
           }
           gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
         }`,
@@ -381,18 +386,21 @@ export function cavernArt(group,random){
           float firelight=1.+.045*sin(clock*4.2+pos.x*.15)+.024*sin(clock*8.8-pos.z*.22);
           float bounce=abs(dot(n,normalize(vec3(.28,.87,.47))));
           float lamp=.84/(1.+.0045*dist*dist);
-          vec3 light=vec3(.19,.20,.29)+vec3(1.,.84,.67)*lamp*(.48+.65*abs(dot(n,v)));
-          light+=(vec3(1.48,.78,.31)*spill.x*firelight + vec3(.21,.67,1.04)*spill.y)*(.55+.56*bounce);
+          vec3 light=vec3(.11,.125,.194)+vec3(.88,.76,.63)*lamp*(.37+.68*abs(dot(n,v)));
+          light+=(vec3(1.15,.57,.225)*spill.x*firelight + vec3(.216,.534,.817)*spill.y)*(.55+.56*bounce);
           vec3 col=base*light;
           if(surface<.5){
-            vec2 veinUV=abs(n.y)>.69?pos.xz:vec2(abs(n.x)>abs(n.z)?pos.z:pos.x,pos.y);
-            col*=.46+texture2D(wall,veinUV/14.).rgb*2.15;
+            vec3 wt=n*n;wt*=wt;wt/=dot(wt,vec3(1.));
+            vec3 slate=texture2D(wall,pos.xz/19.).rgb*wt.y
+              +texture2D(wall,pos.xy/21.).rgb*wt.z+texture2D(wall,pos.zy/21.).rgb*wt.x;
+            vec3 tone=mix(vec3(.145,.103,.103),base,.53+.47*abs(n.y));
+            col=tone*light*(.24+slate*2.92);
             float coarse=noise(p*.41);
             float band=sin(pos.y*2.7+pos.x*.41+pos.z*.27+coarse*4.);
             float grit=noise(p*4.4);
             float speckle=hash(floor(p*15.));
             float veins=smoothstep(.85,1.,band)*(.82-grit)*.29;
-            col*=.64+.48*coarse+.26*grit+.11*speckle+veins;
+            col*=.53+.51*coarse+.32*grit+.09*speckle+veins;
             col+=vec3(.034,.031,.055)*smoothstep(.943,.999,speckle);
           }else if(surface<1.5){
             float grain=noise(vec2(pos.y*1.42,(pos.x+pos.z)*6.38));
@@ -404,21 +412,26 @@ export function cavernArt(group,random){
           }else if(surface<4.5){
             col=base*vec3(1.8,1.38,1.21)*firelight;
           }else if(surface<5.5){
-            col=base*(.7+.52*bounce+.12*sin(clock+pos.y));
+            col=base*(.32+.57*bounce+.07*sin(clock+pos.y));
+            col+=vec3(.31,.566,.664)*pow(abs(dot(n,normalize(v+vec3(.3,.53,.16)))),22.);
+          }else if(surface>6.5){
+            float flicker=noise(vec2(pos.x+pos.z,pos.y-clock*1.83)*3.);
+            col=base*(.97+1.37*flicker);
           }else{
             float f=sin(p.x*2.6+sin(p.y*3.+clock*2.)+clock*1.24)*cos(p.y*1.74-clock);
             col=base*(.36+.41*bounce+.21*f)+.45*pow(max(0.,f),4.);
           }
+          col=col*(1.+.13*col)/(1.+.71*col);
           gl_FragColor=vec4(mix(col,vec3(.014,.009,.018),smoothstep(55.,190.,dist)),1.);
           #include <colorspace_fragment>
         }`
     })
     const visible=[]
-    for(const [id,{points,albedo,kinds,motion}] of cells){
+    for(const [id,{points,albedo,kinds,indices}] of cells){
       const geometry=new T.BufferGeometry()
       const xyz=new T.Float32BufferAttribute(points,3)
       geometry.setAttribute('position',xyz)
-      geometry.setAttribute('motion',new T.Float32BufferAttribute(motion,4))
+      geometry.setIndex(indices)
       geometry.setAttribute('ore',new T.Float32BufferAttribute(albedo,3))
       geometry.setAttribute('kind',new T.BufferAttribute(Uint8Array.from(kinds),1))
       geometry.computeBoundingBox()
@@ -439,6 +452,7 @@ export function cavernArt(group,random){
       mesh.name='Подземелье / '+id
       mesh.userData.underground=true
       visible.push(mesh);group.add(mesh)
+      cells.delete(id)
     }
     const halo=new T.ShaderMaterial({
       uniforms:{clock},transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide,
@@ -482,8 +496,9 @@ export function cavernArt(group,random){
     stars.userData.passable=true;group.add(stars)
     return (camera,t)=>{
       clock.value=t
+      for(const fall of falls)fall.visible=camera.position.distanceToSquared(fall.geometry.boundingSphere.center)<113**2
       for(const mesh of visible)mesh.visible=mesh.geometry.boundingBox.distanceToPoint(camera.position)<194
     }
   }
-  return {tri,quad,lantern,log,gem,stalactite,home,dwarf,shaft,spring,smith,store,chandelier,finish}
+  return {tri,quad,lantern,log,gem,stalactite,home,box,bulb,pole,light,shaft,spring,smith,store,chandelier,finish}
 }

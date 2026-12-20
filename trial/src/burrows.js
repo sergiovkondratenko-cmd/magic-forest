@@ -353,16 +353,15 @@ export function buildBurrows(c,views,draw){
     // The two pairs and the youngster playing in the background on p. 3.
     // Vary ear pitch, stance and fur colour while keeping the route open.
     const family=[
-      [-8.2,12,.79,1.04,'#c59d65',.10],
-      [-4.4,13.18,.61,-.93,'#ebc789',.39],
+      [-9.34,12.38,.79,1.04,'#c59d65',.10],
+      [-4.23,13.57,.61,-.93,'#ebc789',.39],
       [5.7,13.42,.73,-1.12,'#dbac67',.17],
-      [11.13,7.35,.62,-1.18,'#b88c5c',.36],
-      [-12.55,3,.52,1.22,'#d9ae6f',.28]
+      [12.89,7.35,.62,-1.18,'#b88c5c',.36],
+      [-14.76,3,.52,1.22,'#d9ae6f',.28]
     ]
     actors.push(buildKits(c,c.group,x,y,h,s,family))
     for(const [dx,dz,size] of family){
       const a=x+dx*s,b=y-dz*s
-      c.shadow(a,b,1.78*size*s)
       c.block(a,b,1.04*size*s)
     }
     aim(25,x-3*s,y-28*s,x,y-3*s,h+3.95*s)

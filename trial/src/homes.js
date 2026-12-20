@@ -14,6 +14,7 @@ export function buildHomes(c) {
   let buckets
   // The nest and perch remain stationary. Keep the articulated pieces
   // in their own small buffers rather than uploading all the homes again.
+  const litPanes=[]
   const movements=[],soft=new THREE.SphereGeometry(1,14,10)
   let moving=null
   function hinge(x,h,z,action) {
@@ -26,6 +27,12 @@ export function buildHomes(c) {
   const step=new THREE.Object3D(),pose=new THREE.Matrix4()
   function update(camera,t=0){
     village.update(camera,t)
+    const light=c.group.parent?.userData.outdoor?.light.value??1
+    for(const {material,glow} of litPanes){
+      material.color.setRGB(1,.89+.11*light,.65+.35*light)
+      glow.visible=light<.95
+      glow.material.uniforms.warmth.value=1-light
+    }
     for(const {action,basis,point,parts} of movements){
       if(camera.position.distanceToSquared(point)>150*150)continue
       step.position.set(0,0,0);step.rotation.set(0,0,0);step.scale.setScalar(1)
@@ -485,6 +492,32 @@ export function buildHomes(c) {
       batch.setColorAt(i,new THREE.Color(color))
     })
     c.group.add(batch)
+    if(geometry===board){
+      // Soft glow around lit panes. Depth testing keeps it behind trees and
+      // masonry. One draw per neighbourhood, regardless of window count.
+      const halo=new THREE.ShaderMaterial({
+        uniforms:{warmth:{value:0}},depthWrite:false,transparent:true,blending:THREE.AdditiveBlending,
+        vertexShader:`varying vec2 p;varying float nearPane;
+         void main(){
+          vec4 eye=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+          p=position.xy*2.;
+          nearPane=1.-smoothstep(65.,380.,-eye.z);
+          eye.xy+=p*length(instanceMatrix[1].xyz)*1.83;
+          eye.z+=.63;
+          gl_Position=projectionMatrix*eye;
+         }`,
+        fragmentShader:`uniform float warmth;varying float nearPane;varying vec2 p;
+         void main(){
+          float bloom=exp(-7.*dot(p,p));
+          gl_FragColor=vec4(1.,.54,.18,bloom*.34*warmth*nearPane);
+         }`})
+      const glow=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),halo,parts.length)
+      glow.instanceMatrix.copy(batch.instanceMatrix)
+      glow.userData.passable=true
+      glow.frustumCulled=false
+      glow.renderOrder=3
+      c.group.add(glow);litPanes.push({material,glow})
+    }
   }
   return views
 }

@@ -228,7 +228,7 @@ function makeGround(c,map,ao,time){
  const compile=material.onBeforeCompile
  material.onBeforeCompile=s=>{
   compile(s)
-  s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,vec3(.944,.867,.645),edgeFade);\n#include <opaque_fragment>')
+  s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight=mix(outgoingLight,fogColor,edgeFade);\n#include <opaque_fragment>')
  }
  const mesh=new T.Mesh(geo,material);mesh.receiveShadow=true;c.group.add(mesh)
 }
@@ -266,10 +266,10 @@ function waves(){
 }
 function makeWater(c,time){
  const waveMap=waves()
- const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{time,wind:{value:waveMap},fogColor:{value:c.fog.color},far:{value:c.fog.far}},
+ const mat=new T.ShaderMaterial({side:T.DoubleSide,transparent:true,depthWrite:false,uniforms:{...c.group.parent.userData.outdoor,time,wind:{value:waveMap},fogColor:{value:c.fog.color},far:{value:c.fog.far}},
  vertexShader:`varying vec3 v;varying float depth;
  void main(){v=position;depth=uv.x;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`uniform float time,far;uniform sampler2D wind;uniform vec3 fogColor;varying vec3 v;varying float depth;
+ fragmentShader:`uniform float time,far,light,dusk;uniform vec3 ray;uniform sampler2D wind;uniform vec3 fogColor;varying vec3 v;varying float depth;
  void main(){
   vec2 p=v.xz;vec3 eye=normalize(cameraPosition-v);
   float d=distance(v,cameraPosition);
@@ -291,9 +291,11 @@ function makeWater(c,time){
   vec3 col=mix(vec3(.022,.223,.326),vec3(.111,.49,.409),edge);
   col*=1.+.12*swell.b+.11*curl.b+.035*wave.b;
   col=mix(col,sky,fresnel*.86);
-  float sun=max(.0,dot(reflected,normalize(vec3(-.78,.46,.65))));
+  float sun=max(.0,dot(reflected,ray));
   float glitter=pow(sun,190.)*.26+pow(sun,1040.)*1.5;
-  col+=vec3(1.,.91,.72)*glitter*(.25+.75*fine);
+  col*=mix(vec3(.046,.095,.19),vec3(1.),light);
+  col+=dusk*fresnel*vec3(.76,.245,.055)*(.43+.51*sun);
+  col+=mix(vec3(.39,.57,.93),vec3(1.,.91,.72),light)*glitter*(.25+.75*fine);
   col+=.10*(1.-smoothstep(.0,.04,depth+.03*wave.b));
   col=mix(col,fogColor,smoothstep(.24*far,far,d));
   float distEdge=length(v.xz-clamp(v.xz,${glPair(X0,-H)},${glPair(W,-Y0)}));
@@ -302,7 +304,7 @@ function makeWater(c,time){
    float through=smoothstep(.49,.96,-dot(eye,normal));
    vec3 below=mix(vec3(.027,.165,.163),vec3(.46,.85,.78),through)+.18*swell.b+.1*wave.b;
    float haze=smoothstep(.18*far,far,d);
-   gl_FragColor=vec4(mix(below,fogColor,haze),mix(.98-.13*through,1.,haze));
+   gl_FragColor=vec4(mix(below*(.26+.74*light),fogColor,haze),mix(.98-.13*through,1.,haze));
   }
   #include <colorspace_fragment>
  }`})

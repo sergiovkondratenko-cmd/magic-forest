@@ -5,9 +5,17 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { Scene, PerspectiveCamera, Vector3, Raycaster, Matrix4, Box3, Color } from 'three'
 import { makeWorld, defaults, groups } from './src/world.js'
+import {sunlight} from './src/daylight.js'
 import { createWalker } from './src/movement.js'
 import { sites, names, layers, W, H, X0, Y0, within, shore, distance } from './src/geo.js'
 
+// Local clock, opposite hemispheres, the same instant at different longitudes.
+assert(sunlight(new Date(2026,5,21,12)).alt>45)
+assert(sunlight(new Date(2026,5,21,0)).alt< -45)
+for(const [latitude,longitude,sign] of [[50,30,1],[0,-150,-1],[89,120,1],[-89,120,-1]]){
+ const sun=sunlight(new Date('2026-06-21T10:00:00Z'),{latitude,longitude})
+ assert(Number.isFinite(sun.az)&&sign*sun.alt>20)
+}
 // Verified against atlas/local.json from forest-review-v2.zip.
 const atlas = readFileSync(new URL('./src/atlas.json',import.meta.url))
 assert.equal(createHash('sha256').update(atlas).digest('hex'),
@@ -181,7 +189,7 @@ function verifyTrails(){
   traverse([systems.land.api.hillSpawn.slice(0,2),[hx,hy]],'hill passage')
   for(let i=0;i<12;i++){
     const a=i*Math.PI/6,r=.88*inner.radius
-    traverse([[hx,hy],[hx+r*Math.sin(a),hy+r*Math.cos(a)]],'empty hill interior')
+    traverse([[hx,hy],[hx+r*Math.sin(a),hy+r*Math.cos(a)]],'between young trees in the hill')
   }
   const {climb,caveSpawn,access}=systems.land.api
   assert(Math.hypot(caveSpawn[0]-sites[36][0],caveSpawn[1]-sites[36][1])>500,'ascent too near the barrier')
@@ -491,10 +499,10 @@ function check(name){
   verifyPlants()
   verifyMotion()
   verifyInteriors()
-  verifyFifthWalk()
+  verifySixthWalk()
   console.log(name+' passed ('+(routeSamples-start)+' walking samples)')
 }
-check('3D 05 / default')
+check('3D 06 / default')
 const before=scene.children.length
 const intact=systems.land.group
 const occupancy=systems.plants.shadows.length
@@ -687,7 +695,7 @@ function verifyInteriors(){
   assert(world.blocked({x:tx-18,y:ty,z},{x:tx+18,y:ty,z},.08/settings.unit),'flight through trunk')
 }
 
-function verifyFifthWalk(){
+function verifySixthWalk(){
  const player=createWalker(world),p=player.state
  const {ctx}=world,{mole,caves,views,waterlife}=ctx
  const {village,villageDoors,rabbit}=views
@@ -703,7 +711,34 @@ function verifyFifthWalk(){
    assert(world.blocked(at(a-k*v,b+k*u),at(a+k*v,b-k*u),.001),'hole in palisade')
   }
  }
+ let lofts=0,rooms=0
+ const inspectPlan=()=>{
+  const house=ctx.cabin
+  assert(house.rooms.length>1)
+  rooms+=house.rooms.length
+  if(house.floors===2)lofts++
+  for(const [i,r] of house.rooms.entries()){
+   assert.equal(house.locate(p.x,p.y,p.z),i,house.name+' room '+r.label)
+   assert(house.contains(p.x,p.y,p.z))
+   assert(Math.abs(world.support(p.x,p.y,p)+player.eye()-p.z)<1e-4)
+   player.otherView()
+  }
+  if(house.closeup){
+   player.detail()
+   assert(p.flight&&house.contains(p.x,p.y,p.z))
+   assert(player.mode(false),'cannot land near animal')
+   player.detail()
+   assert(!p.flight&&p.focus===0)
+  }
+  const start={...p}
+  for(const path of house.routes){
+   follow(player,[...path,...path.slice().reverse()],house.name)
+   assert(Math.abs(p.z-start.z)<.01)
+   Object.assign(p,start)
+  }
+ }
  const inspect=()=>{
+  inspectPlan()
   const {x,y,z}=p
   assert(p.cabin&&ctx.cabin.contains(x,y,z))
   assert.equal(z,world.support(x,y,p)+player.eye())
@@ -730,9 +765,12 @@ function verifyFifthWalk(){
   player.shelter()
   assert.equal(p.cabin?.door.id,door.id,'wrong underground house')
   if(door.id===1)inspect()
-  else player.shelter()
+  else {inspectPlan();player.shelter()}
   assert(p.under&&Math.hypot(p.x-door.x,p.y-door.y)<.01)
  }
+ assert(rooms>140&&lofts>10)
+ assert(caves.rooms.every(r=>r.activities?.length>=2))
+ assert(new Set(caves.rooms.flatMap(r=>r.activities)).size>=8)
  assert.equal(mole.rooms.length,9)
  assert.equal(mole.routes.length,11)
  assert(ctx.hatches.heaps.length>10)
@@ -757,6 +795,11 @@ function verifyFifthWalk(){
   assert(!p.swim&&p.mole)
  }
  player.visit(26);player.shelter()
+ assert.equal(rabbit.residents,6)
+ follow(player,rabbit.motherRoute,'upper rabbit room')
+ player.detail()
+ assert(p.rabbit&&p.focus===1&&p.z>rabbit.levels[0])
+ player.detail()
  for(const level of [1,0]){
   player.otherView()
   assert(p.rabbit&&Math.abs(p.z-player.eye()-rabbit.levels[level])<.001)
@@ -771,7 +814,37 @@ function verifyFifthWalk(){
   player.shelter()
   assert(p.fish===stage&&p.flight&&p.z*settings.unit< -16&&p.z>ctx.base(p.x,p.y))
  }
- for(const species of ['crayfish','snail','mussel','pondweed','roach','perch','tench','bleak','rudd'])
+ for(const t of [0,1.32,15.6,163]){
+  player.observe(t,.46)
+  assert(p.z<0&&p.z>ctx.base(p.x,p.y)&&p.tracking==='pike')
+ }
+ player.step(.04,0,1,0,false);assert(!p.tracking)
+ const birds=systems.plants.api
+ assert.equal(views.lodge.animals.length,5)
+ assert(birds.birdNests.length>15&&birds.birdRoutes.some(r=>r.kind==='reed'))
+ assert(new Set(birds.birdRoutes.map(o=>o.species)).size>=6)
+ const birdCam=new PerspectiveCamera()
+ for(const r of birds.birdRoutes){
+  birdCam.position.copy(r.a)
+  birds.update(birdCam,r.cycle-r.offset+.51)
+  assert(r.item.visible&&r.group.position.equals(r.a))
+  birds.update(birdCam,r.cycle-r.offset+1.51)
+  assert(!r.item.visible)
+ }
+ for(const kind of ['hanging','rosettes','sedges','shrubs','saplings','wallRosettes'])
+  assert(systems.land.api.groveStats[kind]>0,kind)
+ for(const id of [3,7,9,11,15,17,20,24]){
+  player.visit(id)
+  assert(player.detailLabel())
+  player.detail()
+  assert(Number.isFinite(p.z)&&p.z>ctx.base(p.x,p.y),'bad close view '+id)
+  if([3,9,11,17].includes(id)){
+   assert(p.z<0)
+   player.detail();assert(p.z>0)
+  }
+ }
+ console.log('Checked '+rooms+' rooms, '+lofts+' upper floors, '+birds.birdNests.length+' nests')
+ for(const species of ['strider','divingBeetle','damselfly','crayfish' ,'snail','mussel','pondweed','roach','perch','tench','bleak','rudd'])
   assert(waterlife.counts[species]>0,'absent '+species)
  for(const species of ['pike','catfish']){
   assert.equal(waterlife.counts[species],1)

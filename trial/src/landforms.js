@@ -93,7 +93,8 @@ function slate(c){
       #ifdef USE_FOG
        float distanceMist=smoothstep(fogNear,fogFar,vFogDepth);
        float ridgeLight=smoothstep(0.,.48,normalize(outcrop-cameraPosition).y);
-       vec3 haze=mix(fogColor,vec3(.58,.78,.90),ridgeLight);
+       // The high ridge scatters the local sky tint, including at night.
+       vec3 haze=fogColor*mix(vec3(1.),vec3(.62,.86,1.04),ridgeLight);
        float ridge=smoothstep(18.,155.,outcrop.y)*smoothstep(0.,12.,cameraPosition.y+12.);
        gl_FragColor.rgb=mix(gl_FragColor.rgb,haze,distanceMist*(1.-.32*ridge));
       #endif`);
@@ -239,7 +240,7 @@ export function buildLandforms(c) {
       for(let k=0;k<N;k++){
         const border=k===0||k===N-1, t=row.z/roof;
         const moss=color(border?'#74633e':'#98ae58',.78+.21*rnd()).lerp(color('#2d6144'),.72*t);
-        const earth=color('#79513a',.74+.25*rnd()).lerp(color('#3d2f29'),.85*t)
+        const earth=color('#6b824b',.69+.31*rnd()).lerp(color('#415b43'),.87*t)
           .lerp(color('#d6a06a'),max(.64*range((t-.91)/.09),.44*range(1-min(k,N-1-k)/4)));
         quad(lastOuter[k],lastOuter[k+1],outer[k+1],outer[k],moss,.94+.12*rnd());
         surfaceData=insideData;
@@ -258,8 +259,8 @@ export function buildLandforms(c) {
   surfaceData=insideData;
   // The clay floor only receives light from
   // the high shaft and the foot of the fissure, with a shaded outer rim.
-  const floorRings=[[0,'#fff9bf'],[hole*.8,'#ffdf90'],[hole*1.7,'#b27842'],
-                    [hole*4,'#725139'],[Ri*.72,'#5d4333'],[Ri,'#3b2d26']];
+  const floorRings=[[0,'#dde392'],[hole*.8,'#ceea68'],[hole*1.7,'#98b447'],
+                    [hole*4,'#829545'],[Ri*.72,'#4b7639'],[Ri,'#344b28']];
   function floorPoint(i,j) {
     const [r,tint]=floorRings[j],a=i*tau/128;
     const dx=r*sin(a),dy=-r*cos(a);
@@ -601,7 +602,8 @@ export function buildLandforms(c) {
   mesh(rockData,slate(c));
   mesh(ferns,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   mesh(hillData,pineLitter(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),hx,hy,bottom,H,R));
-  mesh(rays,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.076,depthWrite:false,blending:THREE.AdditiveBlending}));
+  const shaft=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.046,depthWrite:false,blending:THREE.AdditiveBlending});
+  mesh(rays,shaft);
 
   const clearance=1.16/unit;
   function walk(x,y){
@@ -630,5 +632,10 @@ export function buildLandforms(c) {
     return base(x,y);
   }
   return {walk,surface,portal,access,caveSpawn,hillSpawn,crack,climb,caveView,gorgeSpawn,gorgeView,
-          update:camp.update,campView:camp.campView,rootStats:camp.rootStats,fernCount:camp.fernCount};
+          update(camera){
+            shaft.opacity=.046*(c.group.parent?.userData.outdoor?.light.value??1);
+            camp.update(camera);
+          },
+          groveView:camp.groveView,groveStats:camp.groveStats,
+          campView:camp.campView,rootStats:camp.rootStats,fernCount:camp.fernCount};
 }

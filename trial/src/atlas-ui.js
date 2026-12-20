@@ -144,7 +144,7 @@ export function initAtlas(player,go,world,enter){
   const network=here==='deep'?world.ctx.caves:inMole?world.ctx.mole:null
   const location=network?.rooms.findIndex(o=>Math.hypot(o.x-x,o.y-y)<o.r+1)
   const current=network?location+1:here==='village'?cabin.door.id:player.place()
-  $('location').textContent=cabin?world.ctx.cabin.name:network?(network.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
+  $('location').textContent=cabin?world.ctx.cabin.rooms[world.ctx.cabin.locate(x,y,player.state.z)].label+' · '+world.ctx.cabin.name:network?(network.rooms[location]?.name||'Подземный ход'):names[current]||'Общий вид'
   const [px,py]=projection[here](x,y)
   if($('atlas').open){
    panel.drawImage(drawings[layer],0,0)

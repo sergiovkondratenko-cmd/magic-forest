@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {beaverFamily} from './beavers.js'
+import {denGrain} from './den-grain.js'
 
 // The lodge is built as a bank burrow. Shared cross sections describe the
 // flared submerged entrance, wet ramp, drying ledge and high, dry nest.
@@ -72,10 +74,11 @@ export function buildLodge(c){
   // respect the local bank slope, including after a scale change.
   const sections=[
     // v, half width of mound, crown, shift, clear half-width, vault, floor
-    [-24,1,2,-1,0,3.2,3.2],[-21,11,7,-1,0,4.2,4.2],
-    [-18,17,11,-2,6,8,4],[-15,20,13,-1.4,11,10.9,3.8],
-    [-10,22,15,-.4,15.4,12,3.5],[-5,24,15.7,.3,16.7,12.4,3.15],
-    [0,23,15.6,1,15.2,12.2,2.6],[4,22,13.8,1.3,11.9,10,1.05],
+    [-31,1,2,-1,0,3.2,3.2],[-29,11,7,-1,0,4.2,4.2],
+    [-26,17,11,-2,7,9.5,4],[-23,21,14,-1.4,13,12.5,3.9],
+    [-18,23,16,-1.8,17.6,14.4,3.7],[-15,24,17,-1.2,19.5,15,3.62],
+    [-10,25,18,-.4,20.6,15.6,3.5],[-5,25,18,.3,20.8,15.4,3.15],
+    [0,24,16.8,1,18.2,14.2,2.6],[4,22,14.2,1.3,13.7,11.7,1.05],
     [8,20,11.8,1,7.2,7,-1.8],[12,17,9.2,.4,4.75,4,-3.9],
     [16,14.1,6.9,-.6,4.45,1,-6.1],[20,12.5,4.4,-.85,4,-.7,-7.8],
     [24,10,.9,-.7,4.55,-1.6,-9.8],[27,9,-.25,-.25,5,-2.15,-11],
@@ -145,8 +148,8 @@ export function buildLodge(c){
   // Overlapping, partly stripped branches seal the dome. Mix long forked
   // support poles with the short twigs and darker mud between them.
   batch=wood
-  for(let i=0;i<960;i++){
-    const v=R(-21,27),a=section(v),t=R(-.98,.98)
+  for(let i=0;i<1190;i++){
+    const v=R(-28,27),a=section(v),t=R(-.98,.98)
     const u=a.u+a.r*t,angle=R(0,PI),l=R(1.6,5.5)
     const p=V(u,v,shell(a,t)+R(-.22,.41))
     const d=R(-.39,.39),radius=R(.078,.23)*s
@@ -189,9 +192,9 @@ export function buildLodge(c){
     const a=section(v)
     return V(a.u+t*a.w,v,roof(a,t)-.18)
   }
-  for(let j=0;j<258;j++){
-    const v=R(-17,17),t=R(-.97,.97)
-    const v1=max(-18,v-R(1,5)),v2=v+R(1,4)
+  for(let j=0;j<406;j++){
+    const v=R(-24,17),t=R(-.97,.97)
+    const v1=max(-25,v-R(1,5)),v2=v+R(1,4)
     const b=lining(v,t),r=R(.065,.19)
     const side=R(-.24,.24)
     const color=v>7?pick(mud):pick(bark)
@@ -202,8 +205,8 @@ export function buildLodge(c){
     const a=section(v)
     return bottom(a,(u-a.u)/max(.01,a.w))
   }
-  for(let j=0;j<750;j++){
-    const a=section(R(-16,8)),u=a.u+a.w*R(-.91,.91),v=a.v,h=floor(u,v)+.093
+  for(let j=0;j<1270;j++){
+    const a=section(R(-24,8)),u=a.u+a.w*R(-.91,.91),v=a.v,h=floor(u,v)+.093
     const b=V(u,v,h),angle=R(0,tau),size=R(.21,1.3)
     const d=offset(b,size*cos(angle),size*sin(angle),.063)
     const e=offset(b,.12*sin(angle),-.12*cos(angle),.047)
@@ -218,58 +221,49 @@ export function buildLodge(c){
     limb(end,offset(end,-.1,1.94*r,.14),r*.94,.04,pick(chip),6,true)
   }
 
-  // Nest of peeled fibres and dry sedges. The eyes, muzzle, feet and
-  // scaled paddle are part of the same 3D animal, viewed from either side.
-  const cx=-5,cv=-7,cz=floor(cx,cv)
-  bean(V(cx,cv,cz+.32),5.1,3.9,.91,'#916132',16,6,.055)
-  for(let i=0;i<264;i++){
-    const a=R(0,tau),t=R(.27,1),r=4.9*t
-    const h=cz+1.33-.53*t*t
-    const p=V(cx+r*cos(a),cv+r*.77*sin(a),h+R(-.17,.16))
-    const l=R(.32,1.58),u=l*sin(a),v=-l*cos(a)
-    const q=offset(p,-u,-v,.24),b=offset(p,u,v,.19)
-    const tint=pick(chip)
-    face(p,b,offset(p,cos(a)*.17,sin(a)*.17,.079),tint)
-    face(q,p,offset(q,cos(a)*.17,sin(a)*.17,.079),tint)
-  }
-  const beaver={p:[],c:[]}
-  batch=beaver
-  const P=(u,v,z)=>V(cx+u,cv+v,cz+1.11+s*z)
-  const animal=(u,v,z,a,b,h,col,n=10,rings=7,tilt=0)=>bean(P(u,v,z),a,b,h*s,col,n,rings,.016,tilt)
-  animal(-2.07,-1.84,.24,.72,1.8,.25,'#3b2c26',12,5,-.65)
-  for(let j=1;j<=10;j++){
-    const w=j*.225
-    limb(P(-1.1-w*.65-.42,-.8-w+.24,.51),P(-1.1-w*.65+.34,-.8-w-.34,.49),.029,.028,'#5f4939',3)
-  }
-  animal(-.46,-.33,1.29,1.51,2.04,1.45,'#674025',15,10,-.38)
-  animal(.34,.74,1.55,1.12,1.06,1.24,'#875431')
-  animal(.4,1.06,2.3,1.04,1.03,.91,'#754423',16,10)
-  for(const side of [-1,1]){
-    const q=.4+side*.73
-    animal(q,.63,2.91,.207,.205,.264,'#492b1c')
-    animal(q,.805,2.94,.14,.076,.174,'#a46f46',7,5)
-    animal(q,1.77,2.49,.123,.133,.123,'#1a1711')
-    animal(q+.028,1.87,2.532,.034,.042,.034,'#fff8cb',6,4)
-    animal(.4+side*.3,1.925,2.032,.44,.39,.337,'#aa7c51')
-    animal(.4+side*.099,2.13,1.77,.093,.083,.197,'#ecb65d',6,5)
-    animal(.31+side*.77,1.37,1.09,.34,.29,.6,'#4d311d',9,6,side*.17)
-    animal(-.11+side*1.02,.75,.42,.48,.82,.31,'#432d20')
-    for(let j=0;j<5;j++){
-      limb(P(.4+side*.58,2.15,2+.04*j),P(.4+side*R(1.22,1.64),2.13+.08*j,1.85+.14*j),.018,.002,'#dfce9f',3)
+  // A larger dry family ledge. The sleeping platforms use stripped
+  // cambium and grass, with an interwoven wicker lip for the young.
+  const cx=-6,cv=-8
+  function bedding(u,v,rx,rz,height,count){
+    const z=floor(u,v)
+    bean(V(u,v,z+height*.16),rx,rz,height*.78,'#805631',23,7,.029)
+    for(let i=0;i<count;i++){
+      const a=R(0,tau),t=sqrt(random()),r=t*rx
+      const h=z+height*(1.01-.19*t*t+.31*t**12)
+      const p=V(u+r*cos(a),v+t*rz*sin(a),h+R(-.12,.106))
+      const l=R(.24,1.43),angle=a+R(-.64,.64),dx=l*sin(angle),dv=-l*cos(angle)
+      const q=offset(p,-dx,-dv,.16),b=offset(p,dx,dv,.117)
+      const tint=pick(t>.74?bark:chip)
+      face(p,b,offset(p,cos(a)*.17,sin(a)*.17,.079),tint)
+      face(q,p,offset(q,cos(a)*.17,sin(a)*.17,.079),tint)
+      if(t>.63)limb(q,b,R(.029,.073),.033,pick(chip),3)
+    }
+    for(let j=0;j<16;j++){
+      const b=R(0,tau),k=R(.86,.99)
+      const twig=a=>V(u+rx*k*cos(a),v+rz*k*sin(a),z+height*(.84+.18*cos(3*a+4*b)))
+      for(let i=1;i<=12;i++){
+        const a=b+i*.109
+        limb(twig(a-.109),twig(a),.103,.079,pick(bark),4)
+      }
     }
   }
-  animal(.4,2.235,2.25,.297,.204,.173,'#33231b')
-  limb(P(-.5,1.65,.74),P(1.78,1.96,1.63),.104,.089,'#d7ad6f',7,true)
+  bedding(cx,cv,6.75,4.8,1.29,710)
+  for(const [u,v] of [[4.9,-17.36],[.05,-20.12],[-5.2,-18.67]])
+    bedding(u,v,2.73,2.32,.68,134)
 
   // The bank continues around the lodge. Canted saplings, reed clumps
   // and driftwood break up the outline when it is seen from the shore.
   const bankside=(u,v,h=0)=>V(u,v,bed(u,v)+h)
   function blade(p,theta,len,h,width,color){
-    const tip=offset(p,len*cos(theta),len*sin(theta),h)
-    const w=offset(p,.34*len*cos(theta),.34*len*sin(theta),.78*h)
-    const l=offset(w,-width*sin(theta),width*cos(theta),0)
-    const r=offset(w,width*sin(theta),-width*cos(theta),0)
-    face(p,l,r,color,.74);face(r,l,tip,color,1.07)
+    const dx=cos(theta),dv=sin(theta)
+    const tip=offset(p,len*dx,len*dv,h)
+    const bend=min(.18*s,abs(h)*.18)
+    const w=offset(p,.24*len*dx,.24*len*dv,.65*h+bend)
+    const l=offset(w,-width*dv,width*dx,0)
+    const r=offset(w,width*dv,-width*dx,0)
+    const vein=offset(w,0,0,.34*width)
+    face(p,l,vein,color,.59);face(p,vein,r,color,.76)
+    face(vein,l,tip,color,1.13);face(r,vein,tip,color,.87)
   }
   for(const sign of [-1,1]){
     batch=wood
@@ -315,7 +309,7 @@ export function buildLodge(c){
   for(let i=0;i<290;i++){
     const a=R(-.7,PI+.7),r=R(21,36),u=r*cos(a),v=-r*sin(a)
     const p=bankside(u,v,-.24)
-    if(abs(u)<19&&v>-20||p.y< -5)continue
+    if((v>=-29&&v<=24&&abs(u-section(v).u)<section(v).r)||p.y< -5||u>31&&v> -9)continue
     const h=R(2.2,5.8)*s-p.y*.18
     const color=random()<.28?pick(['#aa803f','#c09344','#cfb75d']):pick(willow)
     for(let k=0;k<12;k++)blade(offset(p,R(-.68,.68),R(-.68,.68),0),R(0,tau),R(.47,2.2),h*R(.57,1.16),R(.059,.163),color)
@@ -325,22 +319,61 @@ export function buildLodge(c){
       limb(a,offset(a,.08,.03,1.2),.143,.11,'#713b20')
     }
   }
-  let resident
-  for(const [meshData,label] of [[beaver,'Бобр'],[earth,'Хатка у воды'],[wood,'Ветки и коряги'],[den,'Жилая камера'],[soft,'Прибрежная поросль']]){
+  // Frame the kits' shallow run with sedges, reed mace, fallen twigs and
+  // exposed gravel. Leave the centre of the chase and the dive line clear.
+  const rush=['#72903b','#9ba153','#79813c','#647137','#5a6e31','#506628','#a79b4f']
+  const stones=['#877567','#9b8061','#73695d','#3f3d37','#766e5d','#a79981']
+  for(let i=0;i<218;i++){
+    const u=R(30,48),v=R(-15,10),margin=max(abs(u-36.8)-5.7,-v-6.8)
+    if(margin<0)continue
+    const p=bankside(u,v,-.14*s)
+    const color=pick(rush),h=R(.84,3.46)*s*min(1,.25+margin/2.5)
+    if(p.y< -2.4*s)continue
+    for(let k=0;k<14;k++){
+      const a=R(0,tau),b=offset(p,R(-.39,.39),R(-.44,.44),0)
+      blade(b,a,R(.23,1.56),h*R(.57,1.56),R(.025,.074),color)
+    }
+    if(v> -5&&i%3===0){
+      const stem=offset(p,.19,.24,h+1.44*s)
+      limb(p,stem,.026*s,.019*s,color)
+      limb(stem,offset(stem,.039,.05,.66*s),.081*s,.069*s,'#653b25',6)
+    }
+  }
+  for(let i=0;i<340;i++){
+    const u=R(31,45),v=R(-7,9),p=bankside(u,v)
+    const wide=abs(u-36.8)>5.7||v< -5.6
+    const r=(wide?R(.13,.72):R(.046,.152))*s
+    if(i%3===0){
+      const tip=offset(p,R(-.81,.81),R(-.73,.73),.041)
+      limb(p,tip,.024,.006,pick(chip),3)
+    }else bean(p,r,r*R(.53,1.38),r*R(.31,.63),pick(stones),6,4,.19)
+  }
+  // Small patches of grass cropped by the animals themselves.
+  for(let i=0;i<250;i++){
+    const u=R(31,43),v=R(-7,-1.6),p=bankside(u,v,-.034)
+    for(let k=0;k<7;k++)blade(p,R(0,tau),R(.023,.21),s*R(.07,.32),.022,pick(rush))
+  }
+  // The fallen willow also keeps the procedural forest out of the kits'
+  // route. Only the actual length of the log blocks a walking visitor.
+  batch=wood
+  for(let i=0;i<3;i++){
+    const u=33+i*3.8,v=-7.16
+    const p=bankside(u,v,.39*s),tip=bankside(u+1.7,v+.34,.52*s)
+    limb(p,tip,.29*s,.12*s,pick(bark),6,true)
+    limb(p,bankside(u-1.13,v-.18,.27*s),.39*s,.33*s,pick(bark),7,true)
+    c.block(...plan(u,v),.47*s)
+  }
+  const grain=denGrain('earth')
+  for(const [meshData,label] of [[earth,'Хатка у воды'],[wood,'Ветки и коряги'],[den,'Жилая камера'],[soft,'Прибрежная поросль']]){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(meshData.p,3))
     g.setAttribute('color',new T.Float32BufferAttribute(meshData.c,3))
     g.computeVertexNormals()
-    if(meshData===beaver)g.translate(-cx*s,-cz-1.19,-cv*s)
-    else g.rotateY(yaw).translate(x,0,-y)
+    g.rotateY(yaw).translate(x,0,-y)
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+    if(meshData!==soft)grain(mat)
     const mesh=new T.Mesh(g,mat)
     mesh.name=label
-    if(meshData===beaver){
-      const [u,v]=plan(cx,cv)
-      mesh.position.set(u,cz+1.19,-v)
-      mesh.rotation.y=yaw;resident=mesh
-    }
     if(meshData===soft)mesh.userData.foliage=true
     c.group.add(mesh)
   }
@@ -351,7 +384,7 @@ export function buildLodge(c){
   function sample(a,b){
     if(abs(a-x)>48||abs(b-y)>48)return
     const [u,v]=local(a,b)
-    if(v< -24||v>30)return
+    if(v< -31||v>30)return
     const row=section(v),t=(u-row.u)/max(.01,row.w)
     if(abs(u-row.u)>row.r+.56)return
     return {u,v,row,t}
@@ -360,7 +393,9 @@ export function buildLodge(c){
     const r=sample(a,b)
     if(!r)return
     const {u,v,row,t}=r
-    if(abs(t)>.84||v< -16||hypot(u-cx,v-cv)<3.5||u>7&&v< -1)return null
+    if(abs(t)>.84||v< -24||hypot((u-cx)/6.31,(v-cv)/4.3)<1)return null
+    if(u>7&&u<13&&v> -15&&v< -1)return null
+    if(v< -15&&v> -22.8&&abs(u)<7.4)return null
     const h=bottom(row,t)
     if(roof(row,t)<h+eye+.65)return null
     return h
@@ -376,12 +411,12 @@ export function buildLodge(c){
   const route=[39,32,30,27,24,20,16,12,8,4,0,-5,-10].map(v=>[...plan(0,v),middle(v)])
   const view=[...plan(-34,-25),x,y,-.066,13*s+3]
   const dive=[...plan(0,39),...plan(0,25),.04,launch]
-  const inside=[...plan(1.8,2),...plan(-4,-7),-.18,0]
-  function update(camera,t){
-    if(camera.position.distanceToSquared(resident.position)>85*85)return
-    resident.scale.y=1+.018*sin(t*3.54)
-    resident.rotation.y=yaw+.185*sin(t*.72)
-    resident.rotation.x=.047*sin(t*4.6)+.039*cos(t*6.75)
+  const inside=[...plan(-4.7,-1.48),...plan(cx,cv),
+    Math.atan2(floor(cx,cv)+1.24+s*1.16-floor(-4.7,-1.48)-eye,s*6.65),0]
+  const family=beaverFamily(c,{plan,floor,yaw,s})
+  return {view,dive,inside,walk,route,opening,ceiling,update:family.update,animals:family.animals,
+    get kitsView(){
+      return globalThis.matchMedia?.('(orientation: portrait)').matches?family.portrait:family.kitsView
+    }
   }
-  return {view,dive,inside,walk,route,opening,ceiling,update}
 }

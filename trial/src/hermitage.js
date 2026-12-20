@@ -1,6 +1,7 @@
 // The tree roots, camp and floor use the same shell profile as the walkable
 // cone. Local axes are east, north, up, relative to the skylight's projection.
 import * as T from 'three'
+import {shadeGrove} from './shade-grove.js'
 
 const {PI,sin,cos,min,max,abs,hypot,sqrt}=Math
 const tau=2*PI
@@ -38,19 +39,20 @@ function fibres(rand){
  return tile
 }
 
-function textured(tile,mode){
+function textured(tile,mode,center){
  const m=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
  if(!tile)return m
  m.customProgramCacheKey=()=>'hermit-'+mode
  m.onBeforeCompile=s=>{
   s.uniforms.grainMap={value:tile}
+  if(center)s.uniforms.hillCenter={value:center}
   const pre='varying vec3 soil;\n'
   s.vertexShader=pre+s.vertexShader.replace('#include <begin_vertex>',
    '#include <begin_vertex>\nsoil=position;')
   const wood=mode==='timber'
-  s.fragmentShader=pre+'uniform sampler2D grainMap;\n'+s.fragmentShader.replace(
+  s.fragmentShader=pre+'uniform sampler2D grainMap; uniform vec3 hillCenter;\n'+s.fragmentShader.replace(
    '#include <color_fragment>',`#include <color_fragment>
-    vec2 p=soil.xz+soil.y*vec2(.72,.42);
+    vec2 p=soil.xz+soil.y*${wood?'vec2(.72,.42)':'vec2(.076,.053)'};
     vec3 low=texture2D(grainMap,p*.018).rgb;
     vec3 coarse=texture2D(grainMap,p*.096+.04*low.r).rgb;
     vec3 grit=texture2D(grainMap,p*.24).rgb;
@@ -61,14 +63,39 @@ function textured(tile,mode){
     float green=smoothstep(.54,.73,pocket);
     diffuseColor.rgb*=clamp(.98+2.65*(patina-.5),.19,1.8);
     diffuseColor.rgb*=mix(vec3(1.13,1.05,.93),vec3(.48,1.27,.68),green*${wood?'.65':'1.'});
+    ${wood?'':`
+    // Low moss, pale lichen and water-darkened spots form an unbroken
+    // carpet. The rippled specular edge is strongest on moisture runs.
+    vec3 drip=texture2D(grainMap,soil.xz*.19+soil.y*vec2(.012,.0018)).rgb;
+    float wet=smoothstep(.47,.68,drip.r*.71+grit.b*.29);
+    float velvet=smoothstep(.34,.65,coarse.r*.74+grit.b*.26);
+    diffuseColor.rgb*=mix(vec3(.59,.67,.74),vec3(1.08,1.37,.91),velvet);
+    diffuseColor.rgb*=1.-.22*wet;
+    vec3 local=soil-hillCenter;
+    float patchwork=texture2D(grainMap,p*.72).b*.6+texture2D(grainMap,p*1.94).b*.4;
+    float warmth=.55*smoothstep(.61,.83,patina)+.24;
+    diffuseColor.rgb*=mix(vec3(.72,.81,.86),vec3(1.41,.91,1.18),warmth);
+    diffuseColor.rgb*=.61+.78*patchwork;
+    // The roof protects the wooden shelter from the damp. Blend the
+    // carpet into bare earth under the floor and old fire pit.
+    vec2 hut=abs(local.xz-vec2(16.,-58.));
+    float dry=(1.-smoothstep(0.,1.8,max(hut.x-10.,hut.y-8.)));
+    dry=max(dry,1.-smoothstep(3.35,5.2,distance(local.xz,vec2(9.35,-32.8))));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.21,.106,.057)*patina,dry);
+    `}
    `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-    float heightField=patina*${wood?'.038':'.082'};
+    float heightField=patina*${wood?'.038':'.124+.028*wet'};
     vec3 du=dFdx(-vViewPosition),dv=dFdy(-vViewPosition);
     vec3 ru=cross(dv,normal),rv=cross(normal,du);
     float area=dot(du,ru);
     vec3 grad=ru*dFdx(heightField)+rv*dFdy(heightField);
     normal=normalize(normal-sign(area)*grad/max(abs(area),.00001));
-   `)
+   `).replace('#include <opaque_fragment>',`
+    ${wood?'':`
+    float edge=1.-min(1.,abs(dot(normal,normalize(vViewPosition))));
+    outgoingLight+=diffuseColor.rgb*wet*edge*edge*.66;
+    `}
+    #include <opaque_fragment>`)
  }
  return m
 }
@@ -77,7 +104,7 @@ export function buildHermitage(c,{hx,hy,bottom,Ri,Hi,hole}){
  const rand=c.rng(820734),pick=arr=>arr[Math.floor(rand()*arr.length)]
  const range=(a,b)=>mix(a,b,rand())
  const tile=fibres(c.rng(19273))
- const earth=textured(tile,'soil')
+ const earth=textured(tile,'soil',new T.Vector3(hx,bottom+.16,-hy))
  if(tile)earth.addEventListener('dispose',()=>tile.dispose())
  const rootGroup=new T.Group()
  rootGroup.name='Лагерь отшельника и сплетение корней'
@@ -487,17 +514,52 @@ export function buildHermitage(c,{hx,hy,bottom,Ri,Hi,hole}){
    tube(green,vine,4,0x718334)
   }
  }
+ const grove=shadeGrove(c,rootGroup,{hx,hy,floor,Ri,Hi,hole,shade})
  cube.dispose();egg.dispose();stone.dispose()
  const grain=textured(tile,'timber')
  timber.finish(grain);roots.finish(grain);tendrils.finish(grain);green.finish(earth)
  ao.finish(new T.MeshBasicMaterial({vertexColors:true,transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.MultiplyBlending}))
- // Draw the interior and its detailed undergrowth only on approach or from
- // the shaft overhead. Visibility does not affect the collision triangles.
+ // The foliage batches cover the entire hollow. Cull individual rosettes,
+ // fronds and crowns outside the lens, retaining one draw per species.
+ const frustum=new T.Frustum(),viewProj=new T.Matrix4(),instance=new T.Matrix4()
+ const last=new T.Vector3(0,1e5,0),heading=new T.Quaternion()
+ const vegetation=rootGroup.children.filter(o=>o.isInstancedMesh&&o.userData.foliage).map(mesh=>{
+  mesh.geometry.computeBoundingSphere()
+  const rows=[]
+  for(let i=0;i<mesh.count;i++){
+   mesh.getMatrixAt(i,instance)
+   const sphere=mesh.geometry.boundingSphere.clone().applyMatrix4(instance)
+   rows.push({sphere,transform:instance.clone(),tint:mesh.instanceColor?new T.Color().fromArray(mesh.instanceColor.array,3*i):null})
+  }
+  mesh.frustumCulled=false
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  if(mesh.instanceColor)mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+  return {mesh,rows}
+ })
+ let lens=null,aspect=null
  function update(camera){
   const {x,y,z}=camera.position
   const r=hypot(x-hx,z+hy)
   rootGroup.visible=r<45||(r<Ri+61&&y<floor+Hi*(1-r/Ri)+85)
+  if(!rootGroup.visible||!camera.isPerspectiveCamera)return
+  grove.update(y-floor)
+  if(lens===camera.fov&&aspect===camera.aspect&&last.distanceToSquared(camera.position)<1&&heading.angleTo(camera.quaternion)<.038)return
+  lens=camera.fov;aspect=camera.aspect;last.copy(camera.position);heading.copy(camera.quaternion)
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+  for(const {mesh,rows} of vegetation){
+   mesh.count=0
+   for(const {sphere,transform,tint} of rows){
+    const reach=sphere.radius+1.5+last.distanceTo(sphere.center)*.052
+    if(frustum.planes.some(plane=>plane.distanceToPoint(sphere.center)<-reach))continue
+    mesh.setMatrixAt(mesh.count,transform)
+    if(tint)mesh.setColorAt(mesh.count,tint)
+    mesh.count++
+   }
+   mesh.instanceMatrix.needsUpdate=true
+   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
+  }
  }
  const campView=[hx+16,hy+20,hx+16,hy+58,.045,0]
- return {earth,update,campView,rootStats,fernCount}
+ return {earth,update,campView,rootStats,fernCount,groveView:grove.groveView,groveStats:grove.stats}
 }

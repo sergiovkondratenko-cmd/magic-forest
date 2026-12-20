@@ -701,7 +701,11 @@ export function buildPlants(c) {
     });
     if(tree&&type!=='fir'&&type!=='pine'){
       const elbow=lod[0].geometry.userData.perch
-      for(const plant of plants)perches.push(elbow.clone().applyMatrix4(plant.m))
+      for(const plant of plants){
+        const perch=elbow.clone().applyMatrix4(plant.m)
+        perch.trunk=V(0,0,0).setFromMatrixPosition(plant.m)
+        perches.push(perch)
+      }
     }
     // A single crown or stretch of reeds contains thousands of plants.
     // Cull whole patches first, keeping one draw per species and LOD.
@@ -716,7 +720,7 @@ export function buildPlants(c) {
     }
     draws.push({lod,ranges,patches:Array.from(patches.values())});
   }
-  const birds=buildBirds(c,perches)
+  const birds=buildBirds(c,perches,batches.get('reeds'))
   const frustum=new THREE.Frustum(), mat=new THREE.Matrix4();
   const pos=V(1e5,0,0), quat=new THREE.Quaternion();
   let prevFov,prevAspect,prevFar;
@@ -761,5 +765,5 @@ export function buildPlants(c) {
     }
   }
   const botany=Object.fromEntries(Array.from(batches,([name,items])=>[name,items.length]));
-  return {update,botany,trunks,birdView:birds.birdView,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
+  return {update,botany,trunks,birdView:birds.birdView,forestNestView:birds.forestNestView,reedNestView:birds.reedNestView,birdNests:birds.nests,birdRoutes:birds.routes,summitPines:summit.length,outerTrees,lowerTrees};
 }

@@ -20,7 +20,7 @@ export function createWalker(world){
  }
  function pose(x,y,tx,ty,pitch=0,height=0,id=0){
   if(state.cabin)world.closeCabin()
-  state.under=state.rabbit=state.mole=state.camp=false;state.cabin=null;state.fish=0
+  state.under=state.rabbit=state.mole=state.camp=false;state.cabin=null;state.fish=0;state.tracking=false;state.focus=0
   if(!height){
    const [a,b,h]=world.nearest(x,y)
    x=a;y=b;settle(x,y,h)
@@ -51,7 +51,7 @@ export function createWalker(world){
   const h=rabbit?home.walk(x,y,view===home.lowerView?home.levels[1]:undefined):world.ctx.caves.walk(x,y)
   if(h===null)return false
   if(state.cabin)world.closeCabin()
-  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:rabbit?26:35,
+  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,tracking:false,focus:0,selected:rabbit?26:35,
     swim:false,under:!rabbit,rabbit,mole:false,cabin:null,other:false,anchor:null})
   return true
  }
@@ -66,7 +66,7 @@ export function createWalker(world){
   const h=network.walk(x,y)
   if(!Number.isFinite(h))return false
   if(state.cabin)world.closeCabin()
-  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:27,
+  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,tracking:false,focus:0,selected:27,
     swim:false,under:false,rabbit:false,mole:true,cabin:null,other:false,anchor:null})
   return true
  }
@@ -106,7 +106,7 @@ export function createWalker(world){
   const [x,y,u,v,pitch]=cabin.view
   const h=cabin.walk(x,y)
   if(!Number.isFinite(h))throw Error('У входа в дом нет пола')
-  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,selected:spec.site,
+  Object.assign(state,{x,y,z:h+eye(),yaw:Math.atan2(u-x,v-y),pitch,flight:false,tracking:false,focus:0,selected:spec.site,
     swim:false,under:false,rabbit:false,mole:false,cabin:spec,other:false,anchor:null})
   return true
  }
@@ -136,9 +136,9 @@ export function createWalker(world){
   if(state.selected===3){
    const stage=state.fish
    if(stage===2)return visit(3)
-   // Two broadside views, both well away from the hidden cache.
-   if(!stage)pose(758,1092,772,1091,-.42,-17.1/world.settings.unit,3)
-   else pose(550,1132,563,1133,-.32,-18/world.settings.unit,3)
+   const kind=stage?'pike':'catfish'
+   pose(...world.ctx.waterlife.observe(kind),3)
+   state.tracking=kind
    state.fish=stage+1
    return
   }
@@ -174,6 +174,53 @@ export function createWalker(world){
   if([25,26].includes(state.selected)||world.ctx.views.rabbit?.outside?.(state.x,state.y))return 'Войти в нору'
   return ''
  }
+ function observe(t,aspect){
+  if(!state.tracking)return
+  const [x,y,u,v,pitch,z]=world.ctx.waterlife.observe(state.tracking,t,aspect)
+  Object.assign(state,{x,y,z,pitch,yaw:Math.atan2(u-x,v-y)})
+ }
+ // These are observation points in the same spaces, also reachable on foot
+ // or by flight. No separate scene, playback or scripted animation.
+ function details(){
+  const {waterlife,views}=world.ctx,plants=world.systems.plants.api,id=state.selected
+  if(state.rabbit)return [['К маме-зайчихе',views.rabbit.motherView],['В общую комнату',views.rabbit.view]]
+  if(inside())return []
+  if([3,9,11,17].includes(id))return [['Жизнь на дне',waterlife.bottom?.[id]],['У поверхности',waterlife.surface?.[id]]]
+  if(id===7)return [['К бобрятам',views.lodge.kitsView]]
+  if(id===15)return [['Гнёзда в камышах',plants.reedNestView]]
+  if(id===24||id===23)return [['Гнездо на дереве',plants.forestNestView]]
+  if(id===20)return [['Под сводом',world.systems.land.api.groveView]]
+  return []
+ }
+ function detailLabel(){
+  if(state.cabin)return world.ctx.cabin.closeup?(state.focus?'К двери':'Рассмотреть вблизи'):''
+  const items=details(),item=items[state.focus||0]
+  return item?.[1]?item[0]:items.length&&state.focus?'К месту на карте':''
+ }
+ function detail(){
+  if(state.cabin){
+   const cabin=world.ctx.cabin
+   if(!cabin.closeup)return
+   const [x,y,u,v,pitch,z]=state.focus?cabin.rooms[0].view:cabin.closeup
+   Object.assign(state,{x,y,z:z+(state.focus?eye():0),pitch,yaw:Math.atan2(u-x,v-y),flight:!state.focus,focus:state.focus?0:1,anchor:null})
+   return
+  }
+  const stage=state.focus||0,id=state.selected,items=details(),view=items[stage]?.[1]
+  if(!view)return id&&visit(id)
+  if(state.rabbit)chamber(view,true)
+  else pose(...view,id)
+  state.focus=state.rabbit?(stage+1)%2:stage+1
+ }
+ function nextRoom(move){
+  const cabin=world.ctx.cabin,rooms=cabin.rooms
+  const i=(cabin.locate(state.x,state.y,state.z)+1)%rooms.length
+  const {label,view}=rooms[i]
+  if(move){
+   const [x,y,u,v,pitch,h]=view
+   Object.assign(state,{x,y,z:h+eye(),pitch,yaw:Math.atan2(u-x,v-y),flight:false,focus:0,anchor:null})
+  }
+  return label
+ }
  // Second angles reveal the vertical position of each feature. Walking
  // remains available from the original inspection point.
  const angles={
@@ -199,6 +246,7 @@ export function createWalker(world){
   35:['Показать вход','К подножию',()=>world.systems.land.api.caveView]
  }
  function otherView(){
+  if(state.cabin)return nextRoom(true)
   const id=state.selected
   if(state.rabbit){
    const home=world.ctx.views.rabbit
@@ -212,6 +260,7 @@ export function createWalker(world){
   state.other=true
  }
  function angleLabel(){
+  if(state.cabin)return nextRoom(false)
   if(state.rabbit){const [a,b]=world.ctx.views.rabbit.levels;return state.z-eye()<(a+b)/2?'Наверх':'На нижний этаж'}
   return inside()?'':angles[state.selected]?.[state.other?1:0]||''}
  function overview(){pose(55,683,760,578,-.013,296)}
@@ -220,6 +269,7 @@ export function createWalker(world){
   pose((W+X0)/2,(H+Y0)/2,(W+X0)/2,H,-Math.PI/2,z)
  }
  function mode(fly){
+  state.tracking=false
   if(state.flight===fly)return true
   if(fly){
    // Taking off starts at the eye, even under a roof or below the water.
@@ -278,6 +328,7 @@ export function createWalker(world){
  function step(delta,forward,right,lift,fast){
   const p=state
   if(!forward&&!right&&!lift)return
+  p.tracking=false
   if(p.selected){
    if(!p.anchor)p.anchor=[p.x,p.y,p.z]
    if(Math.hypot(p.x-p.anchor[0],p.y-p.anchor[1],p.z-p.anchor[2])>19)p.selected=0
@@ -326,5 +377,5 @@ export function createWalker(world){
   return id
  }
  overview()
- return {state,mode,step,settle,room,cottage,enterMole,inside,house,shelter,extraLabel,limitAltitude,visit,dive,otherView,angleLabel,place,overview,top,eye}
+ return {state,mode,step,detailLabel,detail,observe,settle,room,cottage,enterMole,inside,house,shelter,extraLabel,limitAltitude,visit,dive,otherView,angleLabel,place,overview,top,eye}
 }

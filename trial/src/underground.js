@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {mineLife} from './mine-life.js'
 import {cavernArt} from './cavern-art.js'
 
 // Local XYZ survey, with floor heights tied to the mountain portal. Negative
@@ -47,7 +48,8 @@ export function buildUnderground(c,land){
     [17,18],[17,20],[18,21],[19,20],[20,21],[21,22]
   ]
   const mouths=rooms.map(()=>[]), routes=[], views={},doors=[]
-  const art=cavernArt(c.group,c.rng(7141))
+  const dress=c.rng(7141),art=cavernArt(c.group,dress)
+  const life=mineLife(c.group,art,block)
   const {quad,tri}=art
 
   // Index horizontal slices of each tube, clipping the usable side margins
@@ -68,7 +70,7 @@ export function buildUnderground(c,land){
   slice([899.5,90,landing],entry,7.7,15)
   const shafts=[]
   const blocked=[]
-  function block(x,y,r){blocked.push([x,y,r])}
+  function block(x,y,r){const obstacle=[x,y,r];blocked.push(obstacle);return obstacle}
   const margin=max(1.95,.42/c.unit)
   function query(x,y,z){
     const list=grid.get(key(bucket(x),bucket(y))), flight=z!==undefined
@@ -91,7 +93,7 @@ export function buildUnderground(c,land){
   function walk(x,y){
     const h=query(x,y)
     if(h===null)return null
-    for(const [a,b,r] of blocked)if((a-x)**2+(b-y)**2<(r+.14/c.unit)**2)return null
+    for(const [a,b,r] of blocked)if(r>0&&(a-x)**2+(b-y)**2<(r+.14/c.unit)**2)return null
     return h
   }
   const contains=(x,y,z)=>query(x,y,z)!==null||
@@ -229,7 +231,7 @@ export function buildUnderground(c,land){
       const points=rim.concat(cut).map(({x,y})=>[x,y,z])
       for(const [a,b,c] of faces)tri(points[a],points[b],points[c],'#92765f')
     }
-    const best=placements[0]
+    const stations=[]
     for(const [i,{a,width}] of placements.entries()){
       const focal=i===0,at=(offset,elevation=0)=>radial(o,r-offset,a,elevation)
       if((type==='town'||type==='nook')&&width>=16){
@@ -256,18 +258,17 @@ export function buildUnderground(c,land){
         if(i%2===0)art.lantern(at(2.6,9.2),a)
       }
       if(width>16&&i<2){
-        const pos=at(min(r-7,type==='mine'||type==='pool'?20:type==='town'?15:12))
-        art.dwarf(pos,a+PI+R(-.44,.44),i)
-        block(...pos.slice(0,2),1.22)
+        // Retain the original seeded sequence for the remaining rooms.
+        // Appearance and work-cycle phase now use those same draws.
+        const traits=Array.from({length:9},()=>dress())
+        traits[8]=(traits[8]+seed())*.5
+        stations.push(life.station(o,idx,i,at(0),a,traits))
       }
     }
     art.chandelier([x,y,z+h],max(12,h*.55),r>37)
-    if(best&&[0,3,4,7,11,12,14,16,21,22].includes(idx)){
-      const a=best.a,d=type==='town'?15:type==='mine'||type==='pool'?20:12
-      const [x0,y0]=radial(o,max(0,r-d-11),a+.11)
-      const [u,v]=radial(o,r-6,a)
-      views[name]=[x0,y0,u,v,type==='town'?.07:-.06,0]
-    }
+    o.activities=stations.map(s=>s.label)
+    const focus=stations[type==='mine'||idx===8||idx===18?1:0]??stations[0]
+    if(focus&&walk(focus.camera[0],focus.camera[1])!==null)views[name]=focus.camera
   }
   // A resident can stand on the shortest line to a doorway. Keep a
   // guaranteed, unobstructed landing just off that line for the return.
@@ -285,5 +286,7 @@ export function buildUnderground(c,land){
     }
     if(!found)throw Error('Нет подхода к двери '+door.name)
   }
-  return {walk,contains,views,rooms,routes,doors,shafts,entry,update:art.finish()}
+  const lighting=art.finish()
+  function update(camera,t){lighting(camera,t);life.update(camera,t)}
+  return {walk,contains,views,rooms,routes,doors,shafts,entry,update}
 }

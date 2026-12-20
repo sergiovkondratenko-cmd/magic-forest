@@ -114,3 +114,26 @@ input[type=range]{width:100%;accent-color:#215844;height:23px}select{margin:8px 
  .tabs button{font-size:10px;padding:0 3px}
  #mapTitle{max-width:none}
 }
+
+#clock{color:var(--gold);font-variant-numeric:tabular-nums}
+.sunbar{display:flex;background:#e7eadb;padding:4px;border-radius:26px}
+.sunbar button{flex:1;gap:6px;padding:0 8px;height:42px}
+.sunbar button[aria-pressed=true]{background:var(--dark);color:var(--paper)}
+#localTime{font-weight:600;color:#315844}
+#daylight .solid{margin-left:auto}
+@media(min-width:765px) and (pointer:fine){nav #clock{width:auto;padding:0 16px}}
+@media(max-width:764px),(pointer:coarse){
+ #clock span{display:none}
+ header{max-width:calc(100vw - 185px - var(--left) - var(--right))}
+ #location{max-width:calc(100vw - 205px - var(--left) - var(--right))}
+}
+@media(max-width:440px){
+ .sunbar button{font-size:13px;padding:0 5px}
+ .sunbar svg{width:16px}
+ #actions{top:calc(var(--top) + 77px)}
+}
+@media(max-width:370px){
+ nav{gap:3px}nav button:not(:first-child),#map{width:35px;height:35px}
+ header{max-width:calc(100vw - 158px - var(--left) - var(--right))}
+ h1{font-size:15px} .sunbar svg{display:none}
+}

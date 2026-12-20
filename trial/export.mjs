@@ -5,7 +5,8 @@ import {Scene} from 'three'
 import {defaults,makeWorld} from './src/world.js'
 import {layers,sites,X0,Y0,W,H} from './src/geo.js'
 const settings=defaults()
-const {ctx,systems,walk}=makeWorld(new Scene(),settings,false)
+const world=makeWorld(new Scene(),settings,false)
+const {ctx,systems,walk}=world
 const {land,plants,bridges}=systems
 const {caves,views:{rabbit,lodge}}=ctx
 const hillBase=ctx.base(...sites[20])
@@ -73,7 +74,7 @@ const nodeId=p=>nodes.findIndex(q=>q.every((v,i)=>p[i]===v))
 const adjacent=nodes.map(()=>new Set())
 for(const [i,{x,y,z,h,r,type,name}] of caves.rooms.entries()){
  footprint('cave_hall',35,a=>[x+r*Math.cos(a),y+r*Math.sin(a),z],
-  {room_no:i+1,name,kind:type,center_x:x,center_y:y,floor_z:z,vault_z:z+h,radius:r,...(type==='mine'?{shaft_xyz:caves.shafts.find(([a,b])=>Math.hypot(x-a,y-b)<r),shaft_depth:31}:{})})
+  {room_no:i+1,name,activities:caves.rooms[i].activities,kind:type,center_x:x,center_y:y,floor_z:z,vault_z:z+h,radius:r,...(type==='mine'?{shaft_xyz:caves.shafts.find(([a,b])=>Math.hypot(x-a,y-b)<r),shaft_depth:31}:{})})
 }
 for(const [i,route] of caves.routes.entries()){
  const a=nodeId(route[0]),b=nodeId(route.at(-1))
@@ -113,9 +114,9 @@ function envelope(id,center,floor_z,inside,attrs){
  },{center_x:x,center_y:y,floor_z,...attrs})
 }
 const floor=rabbit.entry[2]
-envelope(26,sites[25],floor,(x,y)=>rabbit.contains(x,y,floor+1),{residents:rabbit.kits,stump_link:'25'})
+envelope(26,sites[25],floor,(x,y)=>rabbit.contains(x,y,floor+1),{residents:rabbit.residents,stump_link:'25'})
 envelope(7,sites[7],lodge.walk(...sites[7]),(x,y)=>Number.isFinite(lodge.ceiling(x,y)),{
- floor_xyz:lodge.route.map(([x,y])=>[x,y,lodge.walk(x,y)??ctx.base(x,y)])
+ residents:lodge.animals.length,floor_xyz:lodge.route.map(([x,y])=>[x,y,lodge.walk(x,y)??ctx.base(x,y)])
 })
 add('frame',0,'Polygon',[[[X0,Y0],[W,Y0],[W,H],[X0,H],[X0,Y0]]],{width_m:(W-X0)*unit,height_m:(H-Y0)*unit})
 const {mole,hatches,views,waterlife}=ctx
@@ -141,21 +142,44 @@ for(const [site,doors] of [[4,views.villageDoors],[35,caves.doors],[32,[views.ho
  for(const {id,name,tx,ty,x,y,z,hall} of doors)add('door',site,'Point',[tx,ty,z],{local_no:id,name,hall:hall||'',landing_xyz:[x,y,z]})
 }
 for(const [i,z] of rabbit.levels.entries())add('rabbit_floor',26,'Point',[...sites[25],z],{level:i+1})
+line('interior_route',26,rabbit.motherRoute,{z_reference:'floor',destination:'Комната мамы-зайчихи'})
+add('rabbit_floor',26,'Point',[rabbit.motherView[2],rabbit.motherView[3],rabbit.levels[0]],{level:1,room:'Комната мамы-зайчихи'})
+for(const {nest,kind,species,load,b} of plants.api.birdRoutes){
+ const {x,y,z}=nest.position
+ add('bird_nest',kind==='reed'?15:24,'Point',[x,-z,y],{kind,species,load,forage_xyz:[b.x,-b.z,b.y]})
+}
+for(const id of [3,9,11,17])for(const kind of ['bottom','surface']){
+ const [x,y,tx,ty,pitch,z]=waterlife[kind][id]
+ add('water_view',id,'Point',[x,y,z],{kind,target_xy:[tx,ty],pitch})
+}
+for(const site of [2,4,22,32,33,35]){
+ const doors=site===35?caves.doors:site===4?views.villageDoors:[views.houseDoors[site]]
+ for(const door of doors){
+  const home=world.openCabin({site,door})
+  for(const [index,{label,y,outline,view}] of home.rooms.entries()){
+   add('home_room',site,'Polygon',[[...outline,outline[0]]],{
+    local_no:door?.id??site,home:home.name,room_no:index+1,room:label,level:y?2:1,
+    floor_z:view[5],height_m:y,view_xy:view.slice(0,2)})
+  }
+  world.closeCabin()
+ }
+}
 const [,,hutX,hutY]=land.api.campView
 add('hermitage',20,'Point',[hutX,hutY,land.api.walk(hutX,hutY)??hillBase],{kind:'camp',view:land.api.campView})
 const doc={
- type:'FeatureCollection',version:'3D-05',parent:'atlas-02',width:W-X0,height:H-Y0,
+ type:'FeatureCollection',version:'3D-06',parent:'atlas-02',width:W-X0,height:H-Y0,
  bounds:[X0,Y0,W,H],
  coordinates:'Локальные единицы атласа. X вправо, Y к верхнему краю карты, Z вверх. Уровень воды равен нулю. Поля с суффиксом _m заданы в метрах.',
  heights:'Сечения трещины и параметры конусов заданы от подошвы холма. В слое site поле ground_z означает базовый рельеф или дно, deck_z — настил, rock_z — поверхность скалы, floor_z — пол. Высоты rise, sill_height и tree_height отсчитываются от земли. В слое vegetation поле root_z означает абсолютную отметку корней. В слое rock поле ascent задаёт опорные точки уступов с относительными высотами, climb_xyz — их фактический профиль от уровня воды.',
  map_frame:'bounds содержит минимальные X и Y, затем максимальные X и Y игровой области. Внешние дуги берегов могут лежать за её границей.',
  underground:'В cave_hall заданы номинальные контуры залов на уровне пола и отметки сводов. В cave_tunnel оси проходят по полу через центры залов. Узел 0 соответствует внутреннему порогу пещеры, остальные номера совпадают с room_no. Подземные номера не меняют реестр мест.',
+ rooms:'В слое home_room указаны внутренние планы в системе координат входа. Помещения показываются отдельно от внешнего мира, площади не задают контур крыши. Идентификатор дома состоит из link и local_no. В bird_nest показаны точки крепления гнёзд и места кормления или сбора материала. В water_view заданы точки осмотра воды.',
  profiles:'В stream_axis записан профиль дна. Подходы approach заданы по поверхности. Слой den описывает проекции оболочек норы и хатки с отметками пола в центре. В interior_route поле z_reference указывает, дана высота камеры (eye) или пола (floor).',
  metres_per_unit:unit,hill_base_z:hillBase,defaults:settings,
  // Totals include procedural instances outside the surveyed vegetation layer.
  village:{crest_z:crest,palisade_height_m:wallHeight*unit,houses:views.villageDoors.length,residents:residents.length},
- wildlife:{fish_and_littoral:waterlife.counts,bird_routes:plants.api.birdRoutes.length},
- hill_interior:{roots:land.api.rootStats,ferns:land.api.fernCount},
+ wildlife:{hares:rabbit.residents,beavers:lodge.animals.length,fish_and_littoral:waterlife.counts,bird_routes:plants.api.birdRoutes.length},
+ hill_interior:{...land.api.groveStats,roots:land.api.rootStats,ferns:land.api.fernCount},
  botany:plants.api.botany,
  planting:{summit_pines:plants.api.summitPines,outer_trees:plants.api.outerTrees,lower_trees:plants.api.lowerTrees},
  features:[...features,...points]
