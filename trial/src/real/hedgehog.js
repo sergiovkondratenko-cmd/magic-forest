@@ -82,8 +82,8 @@ function finishQuills(parent,b) {
       float w = min(0.15,0.015+0.43*fwidth(quill.x));
       float dark = smoothstep(quill.y-w, quill.y+w, quill.x)
                  - smoothstep(quill.z-w, quill.z+w, quill.x);
-      diffuseColor.rgb *= mix(vec3(0.78,0.70,0.62),vec3(0.145,0.102,0.083),dark);
-      diffuseColor.rgb *= mix(0.14,1.0,smoothstep(0.0,0.56,quill.x));`)
+      diffuseColor.rgb *= mix(vec3(1.18,1.14,1.08),vec3(0.069,0.048,0.038),dark);
+      diffuseColor.rgb *= mix(0.19,1.0,smoothstep(0.0,0.42,quill.x));`)
   }
   thin(mesh,36,[[1.24,2],[2.6,4]])
 }
@@ -158,7 +158,7 @@ export function hedgehog(parent) {
   const [neck,head]=hinge(root,0,64,58)
   const [jaw,chin]=hinge(head,0,42,96)
   const shell=batch(),coat=batch(),quills=batch(),face=batch(),mask=batch()
-  neck.scale.set(1.095,1.095,1.022)
+  neck.scale.set(1.095,1.095,.949)
   const whiskers=batch(),lower=batch(),chinFur=batch()
   quills.band=[]
   const ears=[],eyes=[]
@@ -207,25 +207,37 @@ export function hedgehog(parent) {
     b.tri.push(k,k+1,k+2)
   }
   function spine(p,n,buffer=quills,lengthScale=1) {
-    const along=V(.22*sin(.09*p.z)+.11*jitter(),-.26,-1)
+    const fringe=buffer!==quills ? smooth(51,101,p.z) : 0
+    const along=V(.11*sin(.09*p.z)+.16*jitter(),-.38,-.79)
     if(buffer!==quills){
       // The short forehead spines part to the sides and flatten at the nape.
-      along.x+=p.x*.023
-      along.z+=1.37*smooth(60,90,p.z)
+      along.x+=p.x*.013
+      along.z+=2.08*fringe
     }
     along.addScaledVector(n,-along.dot(n)).normalize()
-    const bend=along.clone().multiplyScalar(span(.06,.23))
-    const d=n.clone().multiplyScalar(span(.62,1.35)).add(along)
+    const bend=along.clone().multiplyScalar(span(.03,.125))
+    const d=n.clone().multiplyScalar(span(.87,1.74)).add(along)
+    if(fringe>0){
+      // The dark brow is roofed by a fan of spines pointing forward.
+      const forward=V(p.x*.015,.62+.011*(p.y-97),1.14)
+      d.lerp(forward,fringe)
+    }
     d.add(V(.53*jitter(),.32*jitter(),.44*jitter())).normalize()
+    // The crown lies close to the skull at the nape, then sweeps out
+    // past the forehead. Keep the irregular tips of the fan intact.
+    if(buffer!==quills){
+      d.y*=1-.48*smooth(85,105,p.y)
+      d.z+=.27*smooth(76,103,p.z)
+    }
     // Shorter quills over the moving ears allow the head to swivel.
-    const clearance=smooth(52,66,p.z)*smooth(16,25,abs(p.x))*smooth(108,94,p.y)
-    const len=lengthScale*span(17,25)*(1-.26*smooth(42,83,p.z))*(1-.84*clearance)
-    const r=span(.43,.68)
+    const clearance=smooth(36,49,p.z)*smooth(16,25,abs(p.x))*smooth(108,94,p.y)
+    const len=lengthScale*span(20,29)*(1-.96*clearance)
+    const r=span(.52,.88)
     const u=V().crossVectors(d,abs(d.y)>.88?V(1):V(0,1)).normalize()
-    const v=V().crossVectors(d,u)
-    const pale=C(0xe4d6b9).lerp(C(0xad8869),rand()).multiplyScalar(span(.66,1.12))
-    pale.multiplyScalar(span(.68,1.08))
-    const start=span(.33,.51),end=span(.76,.94)
+    const v=V().crossVectors(d,u).normalize()
+    const pale=C(0xfff9ed).lerp(C(0xc49c64),rand()).multiplyScalar(span(.85,1.23))
+    pale.multiplyScalar(span(.94,1.26))
+    const start=span(.36,.53),end=span(.67,.839)
     const rot=rand()*tau
     const at=f=>p.clone().addScaledVector(d,len*f).addScaledVector(bend,len*f*f)
     // Dark band interrupted by a sharply contrasting cream terminal section.
@@ -245,20 +257,20 @@ export function hedgehog(parent) {
     buffer.band.push(1.04,start,end)
     for(let i=0;i<4;i++) buffer.tri.push(k-4+i,k-4+(i+1)%4,k)
   }
-  const spiny=(p,n)=>p.y>39+bell((p.z-59)/37)*23+3*sin(.19*p.z)
+  const spiny=(p,n)=>p.y>27+bell((p.z-62)/51)*38+2*sin(.19*p.z)
     && p.z<70-4*bell((p.y-88)/18)+8*n.y-5*bell(p.x/8)
-  loft(shell,[[-143,58,.2,.2],[-139,60,26,28],[-123,65,49,49],[-96,68,63,56],
-    [-62,69,67,58],[-23,69,68,58],[10,67,64,56],[38,65,58,51],[60,62,47,44],
-    [76,58,33,34],[84,54,17,21],[87,54,.3,.3]],60,4,
-    (p,n)=>C(spiny(p,n)?0x35291f:0x817060).multiplyScalar(span(.64,1)),{
+  loft(shell,[[-142,58,.2,.2],[-137,60,25,31],[-120,67,50,51],[-94,72,64,59],
+    [-62,75,68,63],[-23,76,68,62],[10,72,65,57],[38,68,55,50],[60,62,42,43],
+    [76,58,27,34],[84,54,17,21],[87,54,.3,.3]],60,4,
+    (p,n)=>C(spiny(p,n)?0x281e14:0xbbab89).multiplyScalar(span(.64,1)),{
       density:(p,n)=>spiny(p,n) ? .099 : .56,
       emit:(p,n,c)=>{
         if(spiny(p,n)) spine(p,n)
         else {
           const ruff=p.z>38 && p.y>46
-          const ear=smooth(60,72,p.z)*smooth(66,80,p.y)*smooth(12,22,abs(p.x))
+          const ear=smooth(57,70,p.z)*smooth(49,62,p.y)*smooth(12,22,abs(p.x))
           const direction=ruff?V(.45*Math.sign(p.x),.15,-1):V(.18*jitter(),-.9,-.62)
-          hair(coat,p,n,c.lerp(C(0xe1cdaa),rand()*.57),direction,span(6,12)*(1-.82*ear),.28,.58)
+          hair(coat,p,n,c.lerp(C(0xe1cdaa),rand()*.71),direction,span(6,12)*(1-.82*ear),.28,.58)
           if(ruff) for(let j=0;j<3;j++) {
             hair(coat,p.clone().add(V(jitter(),jitter(),jitter())),n,c.clone().multiplyScalar(span(.39,1.08)),
               V(.63*Math.sign(p.x),.13,-1),span(6,13)*(1-.87*ear),.21,.77)
@@ -277,43 +289,39 @@ export function hedgehog(parent) {
   cap.band=[]
   const skull=[
     [-6,66,.3,.3],[12,67,28,26],[31,69,39,34],[49,69,43,37],
-    [64,68,43,39],[77,67,40,39],[87,65,36,36],[96,61,31.8,31],
-    [103,57,27,25.5],[111,52,22,19.5],[119,48,17.7,14.1],
-    [127,45.5,14,10.5],[135,43,10.1,7.6],[142,41.4,7,5.6],[146,41,.2,.2]
+    [64,68,43,39],[77,67,40,39],[87,65,37,36],[96,61,33,31],
+    [103,57,29,26.5],[111,53,24,21],[119,49,20,16.3],
+    [127,46,16,12.2],[135,43,11,8.6],[142,41.4,7,5.6],[146,41,.2,.2]
   ]
   function crest(p) {
     const x=abs(p.x)
-    // A small widow's peak and a channel for each ear.
-    const front=85+4*bell((x-10)/6)-27*smooth(12,37,x)+2*cos(.53*x)+1.3*sin(p.x*1.7)
-    return p.z<front && p.y>62+32*smooth(34,78,p.z)+3*sin(.28*p.z)
+    const front=104-33*smooth(17,37,x)+1.5*cos(.53*x)+sin(p.x*1.7)
+    return p.z<front && p.y>55+31*smooth(27,81,p.z)+2*sin(.28*p.z)
   }
   function shade(p) {
-    if(crest(p))return C(0x503e2d)
+    if(crest(p))return C(0x39291c)
+    // The facial mask curves down into a dark teardrop behind each eye.
     const x=abs(p.x),z=p.z,y=p.y
-    const cheek=smooth(38,64,z)*(1-smooth(95,128,z))*smooth(72,44,y)
-    const brow=bell((y-77)/10)*bell((z-94)/13)
-    const orbit=bell((y-61)/12)*bell((z-104)/16)*smooth(10,24,x)
-    const whiskerPad=bell((y-45)/5.5)*bell((z-122)/9)
-    const furrow=bell((x-4)/5)*smooth(83,95,z)*smooth(125,111,z)
-    const tear=bell((y-58-.57*(z-103))/6)*bell((z-94)/12)*smooth(12,25,x)
-    const stripe=bell((y-60+.52*(z-105))/7.5)*smooth(99,116,z)
-    const cream=C(0xead8b6)
-    return C(0xb79b7e).lerp(cream,.74*brow+.99*cheek)
-      .lerp(C(0x705841),.76*smooth(101,134,z))
-      .lerp(C(0x503c31),stripe*.59)
-      .lerp(C(0xedd4ab),whiskerPad*.49)
-      .lerp(C(0x483b35),.47*furrow+.68*tear)
-      .lerp(C(0x31241f),orbit)
-      .lerp(C(0x4b3831),.9*smooth(134,145,z))
-      .lerp(cream,.78*smooth(48,33,y)*smooth(139,118,z))
-      .multiplyScalar(span(.67,1.04))
+    const brow=bell((y-76)/8)*bell((z-96)/16)
+    const orbit=bell((y-61)/10.2)*bell((z-104)/13)*smooth(7,24,x)
+    const tear=bell((y-56-.62*(z-102))/8.5)*bell((z-94)/14)*smooth(18,26,x)
+    const bridge=smooth(96,116,z)*smooth(45,56,y)
+    const whiskerPad=bell((y-44)/5.5)*bell((z-122)/11)
+    const cream=C(0xf9ecdc)
+    return C(0xe7dacc).lerp(cream,brow)
+      .lerp(C(0x68544a),smooth(100,121,z))
+      .lerp(C(0x665c59),bridge)
+      .lerp(C(0x403738),clamp(1.35*tear+1.48*orbit))
+      .lerp(C(0xc1ac96),whiskerPad*.63)
+      .lerp(C(0x514440),smooth(131,143,z))
+      .lerp(cream,.82*smooth(47,32,y)*smooth(143,126,z))
+      .multiplyScalar(span(.7,1.05))
   }
   loft(face,skull,72,4,shade,{
-    density:p=>crest(p)?.146:p.z<44?.38:1.98,
+    density:p=>crest(p)?.183:p.z<44?.38:1.98,
     emit:(p,n,c)=>{
       if(crest(p)){
-        const fringe=smooth(72,90,p.z)
-        spine(p,n,cap,.87-.41*fringe+.15*bell((p.z-34)/17))
+        spine(p,n,cap,.86+.64*smooth(76,102,p.z))
         return
       }
       const x=abs(p.x),z=p.z,y=p.y
@@ -323,7 +331,7 @@ export function hedgehog(parent) {
       const len=span(4.3,8.1)*(1+.47*cheek-.81*eye)*mix(1,.18,smooth(90,138,z))*(1-.93*ear)
       // Fur fans down and back around the dark eye patches.
       const flow=V(p.x*.013,(p.y-65)*.022-.25*cheek,-1)
-      if(rand()<.16)c.lerp(C(0xf1e2c3),.4*smooth(141,90,z))
+      if(rand()<.11)c.lerp(C(0xf1e2c3),.15*smooth(141,90,z))
       c.multiplyScalar(span(.54,1.19))
       hair(mask,p,n,c,flow,len,.202,.44)
     }})
@@ -378,15 +386,15 @@ export function hedgehog(parent) {
   finish(snout,wet,'Wet rhinarium',{roughness:.255})
   finish(snout,pits,'Nostrils')
   for(const s of [-1,1]) {
-    const socket=group(head,s*26,62,102.5)
+    const socket=group(head,s*26.53,62,104.45)
     socket.rotation.y=s*.91
-    socket.scale.set(1.14,1.135,1.04)
+    socket.scale.set(1.23,1.205,1.1)
     const blink=group(socket)
     const lids=batch(),iris=batch(),shine=batch()
     eyes.push(blink)
     ball(lids,0,0,-1.75,7.4,6.65,3.9,0x453124,0,0,0,24)
-    ball(iris,0,0,.4,5.25,4.94,4.3,0x291910,0,0,0,36)
-    ball(iris,0,.12,1.48,4.3,4.13,3.39,0x090706,0,0,0,32)
+    ball(iris,0,0,.4,5.25,4.94,4.3,0x3c352e,0,0,0,36)
+    ball(iris,0,.12,1.48,4.3,4.13,3.39,0x13181b,0,0,0,32)
     for(const top of [-1,1]) {
       stroke(lids,[[-s*6,0,.43],[-s*3,top*3.73,1.91],[0,top*4.69,2.21],
         [s*3,top*3.61,1.9],[s*6,-.16,.84]],
@@ -396,19 +404,27 @@ export function hedgehog(parent) {
     ball(shine,-2.47,1.26,4.12,.26,.28,.13,0xfff4e2)
     ball(shine,1.06,-2.8,3.98,.52,.19,.13,0x90827b)
     finish(socket,lids,'Eyelids')
-    finish(blink,iris,'Dark cornea',{roughness:.15})
+    // A broad, cool reflection under the lashes, like sky through a clearing.
+    for(let j=1;j<iris.pos.length;j+=3) {
+      const y=iris.pos[j]
+      const falloff=.061*bell((y-1.55)/1.48)*smooth(1.6,3.8,iris.pos[j+1])
+      iris.tint[j-1]+=falloff*.48
+      iris.tint[j]+=falloff*.74
+      iris.tint[j+1]+=falloff
+    }
+    finish(blink,iris,'Dark cornea',{roughness:.21})
     finish(blink,shine,'Reflected sky',{emissive:0x7b888f,roughness:.22},false)
 
     // Ear concha with folded outer helix and short hairs around the edge.
-    const ear=group(head,s*41.2,79,78.7)
-    ear.scale.set(1.16,1.36,1.15)
-    ear.rotation.y=s*.85
-    ear.rotation.z=-s*.245
+    const ear=group(head,s*41.4,78.7,83)
+    ear.scale.set(1.01,.98,.94)
+    ear.rotation.y=s*.75
+    ear.rotation.z=-s*.161
     ears.push(ear)
     const concha=batch(),fuzz=batch(),fold=batch()
-    const rings=[[.004,-4,0x774839],[.26,-3.6,0x966450],[.57,-2,0xb77c66],
-      [.79,1,0xc99579],[.88,2.5,0xb6876c],[.98,2.05,0xc1a486],
-      [1,0,0xb89d7c],[.94,-2,0xb39372],[.68,-5,0x917556],[.01,-6.5,0x725238]]
+    const rings=[[.004,-4,0x362b24],[.26,-3.6,0x4d3e32],[.57,-2,0x584638],
+      [.79,1,0x745c48],[.88,2.5,0x665343],[.98,2.05,0x927959],
+      [1,0,0x947f66],[.94,-2,0xb39372],[.68,-5,0x917556],[.01,-6.5,0x725238]]
     const N=48
     for(const [r,z,color] of rings) {
       for(let j=0;j<N;j++) {
@@ -420,9 +436,9 @@ export function hedgehog(parent) {
         concha.pos.push(...p.toArray())
         concha.tint.push(...C(color).multiplyScalar(span(.91,1.08)).toArray())
         if(id>=N) quad(concha,id-N,id,next,next-N)
-        if(r>=.79) for(let i=0;i<8;i++) {
+        if(r>=.79) for(let i=0;i<13;i++) {
           hair(fuzz,p.clone().add(V(jitter(),jitter(),jitter())),V(cos(a),sin(a),0),
-            C(rand()<.54?0xab8c69:0xe3cdac),V(-s*.8,1,-.9),span(1,3.5),.13)
+            C(rand()<.62?0x675947:0xc8af88),V(-s*.8,1,-.9),span(1.3,4.4),.14)
         }
       }
     }
@@ -430,13 +446,13 @@ export function hedgehog(parent) {
     for(let i=0;i<620;i++){
       const a=span(-2.97,-.20),r=span(.84,1.05)
       const x=11.7*r*cos(a)+s*1.9*r*sin(a),y=8+15*r*sin(a)
-      const col=C(0x9c7e5c).lerp(C(0xead8b2),rand())
+      const col=C(0x9c7e5c).lerp(C(0xcbb89b),rand())
       hair(fuzz,V(x,y,span(.6,2.2)),V(0,0,1),col,V(.75*s,.65+.6*sin(a),0),span(1.5,4.1),.13)
     }
     stroke(fold,[[s*3,-1,1],[s*6,3,.8],[s*5.8,7,-.1],[s*6.9,12,.12],[s*5,16,.62]],
-      [.3,1.3,1.1,.77,.04],[0xaf8265,0xd69a81,0xdb9e84,0xc68e79,0xac725c],7)
+      [.3,1.3,1.1,.77,.04],[0xaf8265,0x866f58,0x8d775c,0x82654c,0xac725c],7)
     stroke(fold,[[s,2,-.8],[s*3,5,-1.18],[s*6,7,-.42]],
-      [.06,.86,.54],[0xa26e57,0xd69e83,0xc3866b],7)
+      [.06,.86,.54],[0xa26e57,0x877054,0xc3866b],7)
     finish(ear,fold,'Antihelix')
     finish(ear,concha,'Pinna')
     fluff(ear,fuzz)
@@ -456,7 +472,7 @@ export function hedgehog(parent) {
       const n=V(r*cos(a),h*radius/24,r*sin(a)).normalize()
       const dark=C(colour).multiplyScalar(span(.42,1.09))
       const length=span(4,8)*(1-.92*smooth(.45,.96,h))
-      hair(fur,p,n,dark.lerp(C(0xc19c77),rand()*.65),V(.16*jitter(),1,.28),length,.27,.52)
+      hair(fur,p,n,dark.lerp(C(0x9f876b),rand()*.39),V(.16*jitter(),1,.28),length,.27,.52)
     }
     finish(pivot,skin,'Limb')
     fluff(pivot,fur)
@@ -469,7 +485,7 @@ export function hedgehog(parent) {
     }
   }
   function leg(s,front) {
-    const upper=limb(front?15:19,0x645240),lowerLeg=limb(front?11.5:13,0x503a2f)
+    const upper=limb(front?13:16,0x463b34),lowerLeg=limb(front?9.5:10.8,0x302620)
     const palm=group(root),feet=batch(),socks=batch()
     palm.name=front?'Forepaw':'Hind paw'
     for(let i=0;i<710;i++) {
@@ -477,25 +493,25 @@ export function hedgehog(parent) {
       const p=V(10.5*r*cos(a),6.8*h,17*r*sin(a))
       p.applyAxisAngle(upAxis,-s*.18)
       p.z+=3
-      hair(socks,p,V(cos(a),h,sin(a)).normalize(),C(0x493b31).multiplyScalar(span(.85,2.2)),
+      hair(socks,p,V(cos(a),h,sin(a)).normalize(),C(0x312923).multiplyScalar(span(.85,2.2)),
         V(-.14*s,-.5,1),span(1.8,4.2),.23,.63)
     }
-    ball(feet,0,0,3,10.5,6.8,17,0x604a3f,0,0,-s*.18)
+    ball(feet,0,0,3,10.5,6.8,17,0x3a2f27,0,0,-s*.18)
     for(let i=-2;i<=2;i++) {
       const x0=-s*3+i*4.42,z0=18-i*i*1.53
       stroke(feet,[[i*3.4,.8,7],[x0,-2.2,z0],[x0+i*.42,-3.6,z0+5]],
-        [3.2,2.52,1.62],[0x594135,0x6e5045,0x755043],8)
+        [3.2,2.52,1.62],[0x443329,0x463b32,0x534339],8)
       stroke(feet,[[x0,-3.2,z0+3],[x0+i*.52,-3.7,z0+7],[x0+i*.73,-6.2,z0+10]],
         [1.49,1.12,.09],[0x3f3029,0x614e43,0xb59878],7)
     }
     finish(palm,feet,'Paws and claws')
     fluff(palm,socks)
-    if(!front) palm.scale.set(1.26,1,1.37)
+
     const pad=group(palm,-s*3,-5.7,20)
     pad.name='Finger contact'
     const origin=V(),joint=V(),axis=V(),bend=V(),goal=V()
     const normal=V(),slope=new T.Quaternion()
-    function solve(t,stand,stride,gait,reach,target,floor) {
+    function solve(t,stand,stride,gait,reach,target,floor,settle) {
       // Duty factor .6 gives a short four-foot overlap. In stance the pad
       // moves backwards exactly 60 mm per 100 mm of forward travel.
       let u=(gait/tau+(s>0 ? .5 : 0)+(front ? .41 : 0))%1
@@ -510,22 +526,23 @@ export function hedgehog(parent) {
       const rearStep=sin(PI*shift)
       const load=front && target && (target.x<0?-1:1)===s ? reach : 0
       const height=smooth(.04,.95,stand)
+      palm.scale.set(mix(.817,front?1:1.26,height),1,mix(.66,front?1:1.37,height))
       palm.rotation.set(swingWeight*.095*sin(tau*swing)+(front ? .84*height : 0),s*.13,0)
       if(front) {
         palm.rotation.x=mix(palm.rotation.x,.24,load)
         palm.rotation.y=mix(palm.rotation.y-s*.38*height,-s*.16,load)
         palm.rotation.z=height*s*.17*(1-load)
-        palm.position.set(s*mix(39,46,height),7.2+lift+height*(151+2.1*sin(3*t+s))+12*sin(PI*stand),
-          mix(s>0?68:79,67+2.3*cos(3*t),height)+step+9*sin(PI*stand))
+        palm.position.set(s*mix(32,46,height),7.2+lift+height*(151+2.1*sin(3*t+s))+12*sin(PI*stand),
+          mix(s>0?51:43,67+2.3*cos(3*t),height)+step+9*sin(PI*stand)+s*6*settle)
         if(load) {
           // Exact contact in millimetres, independent of the actor's world transform.
           goal.copy(pad.position).applyQuaternion(palm.quaternion).multiplyScalar(-1)
             .addScaledVector(target,1000)
           palm.position.lerp(goal,load)
         }
-        origin.set(s*(38+4*height),-25-7*height,64-8*height+load*9)
+        origin.set(s*(29+13*height),-23-9*height,64-8*height+load*9)
       } else {
-        palm.position.set(s*(43+2*shift),7.2+lift+11*rearStep,-87+42*shift+step)
+        palm.position.set(s*(38+7*shift),7.2+lift+11*rearStep,-93+48*shift+step-s*9*settle)
         origin.set(s*37,-18,-72)
       }
       // Pick up the surface normal underneath the pad as it crosses the
@@ -553,7 +570,7 @@ export function hedgehog(parent) {
       // the centre of mass, so the limb never turns inside out on rising.
       bend.set(s*.62,front?-height*.65:.06,front?-1:1)
       bend.addScaledVector(axis,-bend.dot(axis)).normalize()
-      const offset=Math.max(6,Math.min(front?20:22,31-length*.19))
+      const offset=mix(5,Math.max(6,Math.min(front?20:22,31-length*.19)),height)
       joint.lerpVectors(origin,wrist,.5).addScaledVector(bend,offset)
       joint.y=Math.max(ground+(front?18:21),joint.y)
       upper(origin,joint)
@@ -651,7 +668,12 @@ export function hedgehog(parent) {
       smooth(8.27,8.42,time)*(1-smooth(8.95,9.49,time)))
 
     const phase=smooth(0,1,stand)
-    const tilt=phase*1.424
+    const forage=(1-phase)*clamp(pose.forage??0)
+    const arch=(1-phase)*(1-.4*feeding)
+    // Rest the weight on the hindquarters while scenting the air.
+    // The planted paws stay put through the small movements of the nose.
+    const settle=smooth(0,.76,forage)
+    const tilt=phase*1.424+.096*settle
     const walkLift=stride*1.55*sin(2*gait-.65)
     const heave=sin(PI*phase)
     const floor=pose.floor
@@ -664,19 +686,20 @@ export function hedgehog(parent) {
     mantle.scale.set(1.092,1+.24*phase,1+.095*phase)
     // Support height of a rotating ellipsoid, plus a little clearance for the quills.
     mantle.position.set(2.2*stride*sin(gait)+3*phase*sin(t*2.3),
-      Math.hypot(66*cos(tilt),175*sin(tilt))+7*heave+walkLift+(front+rear)*.5,
+      Math.hypot(66*cos(tilt),175*sin(tilt))+7*heave+24*arch+walkLift+(front+rear)*.5-9*settle,
       -31-27*heave+3*phase)
     mantle.updateMatrix()
     breath.scale.set(1+.007*sin(4*t),1+.011*sin(4*t-.28),1+.002*sin(4*t))
     const look=attention*(1-reach)
     neck.position.set(0,-2,89).applyMatrix4(mantle.matrix)
-    neck.position.z+=34*phase+1.35*sniff*(.23+.77*up)
+    neck.position.z+=34*phase+5*feeding+1.35*sniff*(.23+.77*up)
+    neck.position.y-=13.5*feeding+7*(1-phase)
     neck.position.y+=.59*sin(t*4)+.62*eat+8*phase+1.42*stride-4*reach+3*look*cos(2*gait)
-    const nod=mix(.019,.133-.27*up+.025*eat,feeding)-.073*look-.024*phase
+    const nod=mix(.135-.116*phase,.061-.23*up+.025*eat,feeding)-.024*forage-.073*look-.024*phase
     neck.rotation.set(nod-gradient+.235*reach+.012*sin(t*3.3)+.041*stride*sin(2*gait),
-      .031*sin(t*2.3)+up*.265*sin(t*2)*feeding+.064*stride*cos(gait)+side*.34*reach,
+      -.363*forage+.031*sin(t*2.3)+up*.265*sin(t*2)*feeding+.064*stride*cos(gait)+side*.34*reach,
       .018*sin(t*3.6)+.076*up*cos(t*2)*feeding-.048*look)
-    for(const limb of legs) limb.solve(t,stand,stride,gait,reach,hand,floor)
+    for(const limb of legs) limb.solve(t,stand,stride,gait,reach,hand,floor,settle)
 
     jaw.rotation.x=.058*eat+bite*(.043+.081*chew)
     jaw.position.x=.77*bite*sin(14*t)
@@ -686,7 +709,7 @@ export function hedgehog(parent) {
     wedge.rotation.y=.35+.016*eat
     wedge.position.z=.00062*eat
     snout.position.y=41+.54*sniff
-    snout.scale.set(.839+.022*cos(19*t),.93,1)
+    snout.scale.set(.779+.022*cos(19*t),.85,1)
     for(let i=0;i<2;i++) {
       const blink=bell((time-2.32)/.067)+bell((time-7.05)/.058)+bell((time-10.92)/.072)
       eyes[i].scale.y=1-.98*blink

@@ -3,7 +3,7 @@ import {soundscape} from '../sounds.js'
 import {site} from './site.js'
 import {den} from './den.js'
 import {forest} from './trees.js'
-import {visit,appleSpot} from './visit.js'
+import {visit,appleSpot,profileView} from './visit.js'
 import {hedgehog} from './hedgehog.js'
 import {understory} from './understory.js'
 import {light,lens,soil} from './light.js'
@@ -49,7 +49,8 @@ function start(){
   hazel:[-2.5,1.97,5.55,.02,1.83,-1.15,52],
   trail:[.1,ground(.1,6.1)+1.1,6.1,0,.87,0,55],
   door:[.15,.377,1.73,.119,.2,.142,42],
-  portrait:[.184,.308,.871,.275,.273,.522,30]
+  portrait:[.184,.308,.871,.275,.273,.522,30],
+  profile:profileView
  }
  let yaw=0,pitch=0,flight=true,focus=2,blur=0,angle=49,selected='',hidden=false
  let time=0
@@ -60,23 +61,24 @@ function start(){
   camera.aspect=innerWidth/innerHeight
   camera.fov=Math.min(94,angle/Math.pow(Math.min(1,camera.aspect),.65))
   if(selected==='door'||selected==='den'||selected==='portrait')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,.99/camera.aspect))*180/Math.PI
-  if(selected==='friend'||selected==='caps')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,1.35/camera.aspect))*180/Math.PI
+  if(selected==='friend'||selected==='caps'||selected==='profile')camera.fov=2*Math.atan(Math.tan(.5*angle*Math.PI/180)*Math.max(1,1.35/camera.aspect))*180/Math.PI
   camera.updateProjectionMatrix()
  }
  function ui(){
   $('mode').setAttribute('aria-pressed',flight)
   $('mode').lastElementChild.textContent=flight?'Полёт':'Пешком'
   document.body.classList.toggle('walk',!flight)
-  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===(selected==='portrait'?'friend':selected))
+  for(const b of document.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',b.dataset.view===(selected==='portrait'||selected==='profile'?'friend':selected))
  }
  function go(key){
   if(!Object.prototype.hasOwnProperty.call(poses,key))key='den'
   const [x,y,z,a,b,c,fov]=poses[key]
   if(key==='door')guest.begin(time)
-  if((key==='friend'||key==='portrait')&&guest.running)guest.reset(time)
+  else if(key==='profile')guest.reset(time,true)
+  else if(guest.watching||((key==='friend'||key==='portrait')&&guest.running))guest.reset(time)
   pos.set(x,y,z);yaw=Math.atan2(a-x,z-c);pitch=Math.atan2(b-y,Math.hypot(a-x,c-z))
   focus=pos.distanceTo(new T.Vector3(a,b,c));angle=fov;selected=key;flight=key!=='trail'
-  blur=key==='caps'||key==='nut'?1.25:key==='portrait'?.87:key==='friend'?.64:key==='den'?.26:.12
+  blur=key==='caps'||key==='nut'?1.25:key==='profile'?1.2:key==='portrait'?.87:key==='friend'?.64:key==='den'?.26:.12
   stop();resize();ui()
  }
  // Move around the visitor to see the latch, then reveal the vestibule.
@@ -161,7 +163,10 @@ function start(){
  $('knock').onclick=()=>go('door')
  $('mode').onclick=toggle;$('hide').onclick=clean
  $('help').onclick=()=>{stop();$('info').showModal()}
- for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>go(b.dataset.view==='friend'&&selected==='friend'?'portrait':b.dataset.view)
+ for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{
+  const next=selected==='friend'?'portrait':selected==='portrait'?'profile':'friend'
+  go(b.dataset.view==='friend'?next:b.dataset.view)
+ }
  canvas.onpointerdown=e=>{
   if(hidden){clean();return}
   if(drag)return

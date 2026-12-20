@@ -4,7 +4,7 @@ import {Group,PerspectiveCamera,Scene,Vector3} from 'three'
 import {hedgehog} from './src/real/hedgehog.js'
 import {den} from './src/real/den.js'
 import {site} from './src/real/site.js'
-import {visit,appleSpot,visitLength} from './src/real/visit.js'
+import {visit,appleSpot,visitLength,profileView} from './src/real/visit.js'
 
 const {ground}=site(),scene=new Scene(),bank=den(scene,{ground})
 const actor=new Group(),camera=new PerspectiveCamera()
@@ -74,4 +74,52 @@ assert.equal(guest.update(29,camera).open,1)
 guest.reset(29)
 assert.equal(guest.update(29,camera).stand,1)
 assert(!guest.running&&bank.grip().equals(latch))
-console.log('Door, latch, apple, paw contact, repeat, portrait and 1,221 frames checked')
+
+// Check the projected silhouette from the same camera used by #profile.
+// The reference is about 2:3 tall/wide with the quills reaching past the nose.
+guest.reset(30,true)
+const [x,y,z,a,b,c,fov]=profileView
+camera.position.set(x,y,z)
+camera.lookAt(a,b,c)
+camera.fov=fov;camera.aspect=1.5;camera.near=.012
+camera.updateProjectionMatrix()
+camera.updateMatrixWorld()
+const spines=[]
+actor.traverse(part=>{if(part.name==='Banded keratin spines')spines.push(part)})
+assert.equal(spines.length,2)
+const p=new Vector3()
+for(const time of [30,31,32,33,34,35]){
+ const pose=guest.update(time,camera)
+ assert(guest.watching&&!pose.stand&&!pose.eat&&pose.forage>.75)
+ const paws=[...hog.hindPaws,...hog.forePaws]
+ assert(paws.every(foot=>Math.abs(soleHeight(foot))<.001))
+ actor.updateMatrixWorld()
+ let left=1,right=-1,apex=-1
+ for(const mesh of spines){
+  const attr=mesh.geometry.attributes.position
+  for(let i=8;i<attr.count;i+=9){
+   p.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld)
+   assert(p.y>ground(p.x,p.z))
+   p.project(camera)
+   left=Math.min(left,p.x);right=Math.max(right,p.x);apex=Math.max(apex,p.y)
+  }
+ }
+ const nose=position(hog.nose).project(camera)
+ const eye=eyes.map(part=>position(part).project(camera)).sort((a,b)=>a.x-b.x)[0]
+ const bottom=Math.min(...paws.map(foot=>position(foot).project(camera).y))
+ const ratio=(apex-bottom)/((right-left)*camera.aspect)
+ assert(left>-.9&&right<.9&&apex<.9&&bottom>-.9,'Entire animal in frame')
+ assert(ratio>.60&&ratio<.73,'Domed back in profile')
+ assert(right>nose.x+.04,'Overhanging forehead spines')
+ assert(eye.y>nose.y+.14&&eye.x<nose.x&&nose.x-eye.x<.21*(right-left),'Compact muzzle')
+}
+const sniff=position(hog.nose)
+guest.begin(35)
+guest.update(35,camera)
+assert(!guest.watching&&guest.running)
+assert(position(hog.nose).distanceTo(sniff)<1e-6,'No jump from the sniffing pose')
+guest.update(40.1,camera)
+assert(position(hog.leftPaw).distanceTo(bank.grip())<.001)
+assert.equal(guest.update(48,camera).stand,1)
+assert(!guest.watching&&!guest.running&&bank.grip().equals(latch))
+console.log('Profile, portrait, door, latch, apple, paw contact, repeat and 1,221 frames checked')

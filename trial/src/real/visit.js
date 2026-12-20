@@ -3,6 +3,8 @@ import {Vector3, MathUtils} from 'three'
 // All lengths are metres from the doorstep. The scene clock is independent
 // of wall time, so the gesture is repeatable even after tab suspension.
 export const appleSpot={x:.33,z:.49,yaw:-1.044}
+// Eye-level, right-facing study. Position, target and vertical field of view.
+export const profileView=[-.285,.119,.156,.335,.08,.486,25]
 export const visitLength=12.2
 const {sin,cos,PI}=Math
 const lerp=MathUtils.lerp
@@ -13,7 +15,12 @@ export function atApple(t){
  return {...appleSpot,stand,stride:0,gait:0,eat:1-stand,reach:0,
   attention:stand*(.48+.28*sin(t*1.4)+.19*cos(2.7*t)),press:0,open:0}
 }
-export function atDoor(t,from=1){
+// Pause on all fours to scent the air before going back to the apple.
+export function sniffing(t){
+ const pose=atApple(t)
+ return {...pose,stand:0,eat:0,attention:0,forage:.89+.11*cos(t*1.12)}
+}
+export function atDoor(t,from=1,forage=0){
  const s=(a,b)=>between(t,a,b)
  const approach=s(1.73,3.87),back=s(7.42,9.87)
  const stand=lerp(from,1,s(0,.94))-pulse(t,1.08,1.93,2.97,3.89)-pulse(t,6.46,7.52,8.69,9.83)
@@ -33,19 +40,23 @@ export function atDoor(t,from=1){
  const yaw=appleSpot.yaw+(-2.43-appleSpot.yaw)*turn+(-PI+2.43)*s(2.52,3.8)
   +(PI+.7)*turnBack+(appleSpot.yaw-.7)*s(8.88,9.98)
  return {x,z,yaw,stand,stride,gait:dist*2*PI/.10,reach,press,open,
-  eat:(1-from)*(1-s(0,.9)),attention:(1-s(1.12,2.17))*.76+s(8.91,9.89)*.84}
+  forage:forage*(1-s(0,.93)),eat:forage?0:(1-from)*(1-s(0,.9)),
+  attention:(forage?s(0,.94):1)*(1-s(1.12,2.17))*.76+s(8.91,9.89)*.84}
 }
 export function visit(actor,hog,bank,ground,shade){
  const hand=new Vector3()
- let current=atApple(0),since=null,from=1,idleSince=0
+ let current=atApple(0),since=null,from=1,idleSince=0,watch=false,forage=0
  function begin(time){
   if(since!==null)return
-  from=current.stand;since=time
+  from=current.stand;forage=current.forage??0;watch=false;since=time
  }
- function reset(time){since=null;idleSince=time;current=atApple(0)}
+ function reset(time,profile=false){
+  since=null;idleSince=time;watch=profile
+  current=watch?sniffing(time):atApple(0)
+ }
  function update(time,camera){
   if(since!==null&&time-since>=visitLength)reset(time)
-  current=since===null?atApple(time-idleSince):atDoor(time-since,from)
+  current=watch?sniffing(time):since===null?atApple(time-idleSince):atDoor(time-since,from,forage)
   const {x,z,yaw,open,press,reach}=current
   bank.setDoor(open,press)
   const y=Math.max(ground(x,z),bank.step(x,z))
@@ -67,5 +78,5 @@ export function visit(actor,hog,bank,ground,shade){
   shade(actor.position,yaw,current.stand)
   return current
  }
- return {begin,reset,update,elapsed:time=>since===null?visitLength:time-since,get running(){return since!==null},get pose(){return current}}
+ return {begin,reset,update,get watching(){return watch},elapsed:time=>since===null?visitLength:time-since,get running(){return since!==null},get pose(){return current}}
 }
