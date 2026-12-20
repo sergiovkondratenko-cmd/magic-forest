@@ -1,6 +1,6 @@
 // Production geometry and animation, sampled at 100 Hz independently of WebGL.
 import assert from 'node:assert/strict'
-import {Group,PerspectiveCamera,Scene,Vector3} from 'three'
+import {Group,Matrix4,PerspectiveCamera,Scene,Vector3} from 'three'
 import {hedgehog} from './src/real/hedgehog.js'
 import {den} from './src/real/den.js'
 import {site} from './src/real/site.js'
@@ -122,4 +122,53 @@ guest.update(40.1,camera)
 assert(position(hog.leftPaw).distanceTo(bank.grip())<.001)
 assert.equal(guest.update(48,camera).stand,1)
 assert(!guest.watching&&!guest.running&&bank.grip().equals(latch))
-console.log('Profile, portrait, door, latch, apple, paw contact, repeat and 1,221 frames checked')
+
+// Local millimetres. The old shared ear mask left 1 mm stubs on the
+// shoulders when upright. Each shaft has two four-vertex rings and a tip.
+const back=spines.find(mesh=>mesh.parent.parent.getObjectByName('Undercoat'))
+const cap=spines.find(mesh=>mesh!==back)
+assert(back&&cap)
+const root=new Vector3()
+let bridge=0
+for(const mesh of spines){
+ const attr=mesh.geometry.attributes.position
+ for(let i=0;i<attr.count;i+=9){
+  root.fromBufferAttribute(attr,i).lerp(p.fromBufferAttribute(attr,i+2),.5)
+  const length=p.fromBufferAttribute(attr,i+8).distanceTo(root)
+  assert(length>(mesh===back?8:3),'Truncated quill')
+  if(mesh===back&&Math.abs(root.x)<22&&root.y>68&&root.z>74)bridge++
+ }
+ // Allow for hysteresis when the camera approaches from farther away.
+ const level=mesh.parent.levels[1]
+ assert(level.distance*(1-level.hysteresis)>1.6,'Density switch inside the door shot')
+}
+assert(bridge>60,'Uncovered shoulder strip under the nape')
+const toEar=new Matrix4()
+function checkCoat(t){
+ const pose=guest.update(t,camera)
+ actor.updateMatrixWorld()
+ for(const mesh of spines){
+  const attr=mesh.geometry.attributes.position
+  for(const ear of ears){
+   // Check the inside of each moving pinna, including the bent shafts.
+   toEar.copy(ear.matrixWorld).invert().multiply(mesh.matrixWorld)
+   for(let i=0;i<attr.count;i++){
+    p.fromBufferAttribute(attr,i).applyMatrix4(toEar)
+    if(p.z< -4||p.z>6||p.y<3)continue
+    const r2=(p.x/11.7)**2+((p.y-8)/15.8)**2
+    assert(r2>.64||p.z< -4+6*r2,'Quill inside ear at '+t)
+   }
+  }
+  if(mesh===cap&&pose.eat===1)for(let i=8;i<attr.count;i+=9){
+   p.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld)
+   assert(p.y>actor.position.y+.02,'Nape protrudes beneath the belly at '+t)
+  }
+ }
+}
+guest.reset(0)
+for(let i=0;i<=60;i++)checkCoat(i/4)
+guest.reset(16,true)
+checkCoat(16)
+guest.begin(16)
+for(let i=0;i<=61;i++)checkCoat(16+i/5)
+console.log('Nape, ears, profile, portrait, door, latch, apple, paw contact, repeat and 1,221 frames checked')

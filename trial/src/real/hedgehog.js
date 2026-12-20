@@ -85,7 +85,8 @@ function finishQuills(parent,b) {
       diffuseColor.rgb *= mix(vec3(1.18,1.14,1.08),vec3(0.069,0.048,0.038),dark);
       diffuseColor.rgb *= mix(0.19,1.0,smoothstep(0.0,0.42,quill.x));`)
   }
-  thin(mesh,36,[[1.24,2],[2.6,4]])
+  // Both coat sections stay at full density throughout the door shot.
+  thin(mesh,36,[[1.85,2],[3.2,4]])
 }
 function fluff(parent,b) {
   const obj=finish(parent,b,'Guard hairs',{side:T.DoubleSide},false)
@@ -207,9 +208,11 @@ export function hedgehog(parent) {
     b.tri.push(k,k+1,k+2)
   }
   function spine(p,n,buffer=quills,lengthScale=1) {
-    const fringe=buffer!==quills ? smooth(51,101,p.z) : 0
+    const scalp=buffer!==quills
+    const temples=scalp?smooth(14,27,abs(p.x)):0
+    const fringe=scalp?smooth(51,101,p.z)*(1-temples):0
     const along=V(.11*sin(.09*p.z)+.16*jitter(),-.38,-.79)
-    if(buffer!==quills){
+    if(scalp){
       // The short forehead spines part to the sides and flatten at the nape.
       along.x+=p.x*.013
       along.z+=2.08*fringe
@@ -223,16 +226,33 @@ export function hedgehog(parent) {
       d.lerp(forward,fringe)
     }
     d.add(V(.53*jitter(),.32*jitter(),.44*jitter())).normalize()
-    // The crown lies close to the skull at the nape, then sweeps out
-    // past the forehead. Keep the irregular tips of the fan intact.
-    if(buffer!==quills){
+    // The head stays level as the torso pitches up by 82 degrees. Comb
+    // both patches towards the back in their own local coordinates.
+    const nape=scalp?smooth(57,8,p.z):smooth(10,63,p.z)
+    if(scalp){
+      d.lerp(V(.42*n.x,-.61+.58*n.y,-.92),.79*temples)
       d.y*=1-.48*smooth(85,105,p.y)
-      d.z+=.27*smooth(76,103,p.z)
+      d.z+=.27*smooth(76,103,p.z)*(1-temples)
+      d.lerp(V(p.x*.009,-.62*smooth(51,77,p.y),-.86),nape*.81)
+    }else{
+      d.lerp(V(p.x*.012,.46,-.86),nape*.75)
+      // Offset neighbouring growth directions so the rows do not line up
+      // in a single dark parting as the shoulders roll under the head.
+      const cross=.19*sin(.43*p.z+.34*p.x)+.14*cos(.71*p.y-.64*p.z)
+      d.x+=cross*smooth(-40,0,p.z)*(1-smooth(35,60,p.z))
     }
-    // Shorter quills over the moving ears allow the head to swivel.
-    const clearance=smooth(36,49,p.z)*smooth(16,25,abs(p.x))*smooth(108,94,p.y)
-    const len=lengthScale*span(20,29)*(1-.96*clearance)
-    const r=span(.52,.88)
+    // Shorter, oblique quills below the shoulder cover the roots of
+    // the outer layer when the camera looks directly down its shafts.
+    if(!scalp&&lengthScale<1){
+      d.x+=rand()<.5?-.77:.77
+      d.y+=.5*jitter()
+      d.normalize()
+    }
+    // Only the scalp turns with the ears. Taper both radius and length
+    // at the pinnae, leaving the rolling shoulders fully covered.
+    const clearance=scalp ? smooth(59,78,p.z)*smooth(15,23,abs(p.x))*smooth(108,94,p.y) : 0
+    const len=lengthScale*span(20,29)*(1-.73*clearance)*(1+nape*(scalp ? .46*smooth(53,78,p.y) : .09))
+    const r=span(.52,.88)*(1-.54*clearance)
     const u=V().crossVectors(d,abs(d.y)>.88?V(1):V(0,1)).normalize()
     const v=V().crossVectors(d,u).normalize()
     const pale=C(0xfff9ed).lerp(C(0xc49c64),rand()).multiplyScalar(span(.85,1.23))
@@ -257,16 +277,31 @@ export function hedgehog(parent) {
     buffer.band.push(1.04,start,end)
     for(let i=0;i<4;i++) buffer.tri.push(k-4+i,k-4+(i+1)%4,k)
   }
+  // Extend the central strip over the shoulders, underneath the nape.
   const spiny=(p,n)=>p.y>27+bell((p.z-62)/51)*38+2*sin(.19*p.z)
-    && p.z<70-4*bell((p.y-88)/18)+8*n.y-5*bell(p.x/8)
+    && p.z<70-4*bell((p.y-88)/18)+8*n.y+21*smooth(36,14,abs(p.x))*smooth(60,77,p.y)
   loft(shell,[[-142,58,.2,.2],[-137,60,25,31],[-120,67,50,51],[-94,72,64,59],
     [-62,75,68,63],[-23,76,68,62],[10,72,65,57],[38,68,55,50],[60,62,42,43],
     [76,58,27,34],[84,54,17,21],[87,54,.3,.3]],60,4,
-    (p,n)=>C(spiny(p,n)?0x281e14:0xbbab89).multiplyScalar(span(.64,1)),{
+    (p,n)=>C(spiny(p,n)?0x534339:0xbbab89).multiplyScalar(span(.64,1)),{
       density:(p,n)=>spiny(p,n) ? .099 : .56,
       emit:(p,n,c)=>{
-        if(spiny(p,n)) spine(p,n)
-        else {
+        if(spiny(p,n)){
+          spine(p,n)
+          // Short guard hairs break up the view down the shafts. Keep
+          // the seed sequence for the larger quills independent.
+          if(p.z>=52)return
+          const saved=seed
+          seed^=0x67f13cab
+          const cover=smooth(-115,-62,p.z)*smooth(52,38,p.z)*smooth(68,99,p.y)
+          if(rand()<cover)spine(p.clone().add(V(jitter(),jitter(),jitter())),n,quills,.75)
+          for(let j=0;j<3;j++) {
+            const base=p.clone().add(V(2*jitter(),2*jitter(),2*jitter()))
+            const shade=C(0x57402e).lerp(C(0xc1ad8e),rand()**2)
+            hair(coat,base,n,shade,V(.67*jitter(),-.41,-1),span(5,11),.28,.48)
+          }
+          seed=saved
+        }else{
           const ruff=p.z>38 && p.y>46
           const ear=smooth(57,70,p.z)*smooth(49,62,p.y)*smooth(12,22,abs(p.x))
           const direction=ruff?V(.45*Math.sign(p.x),.15,-1):V(.18*jitter(),-.9,-.62)
@@ -317,6 +352,8 @@ export function hedgehog(parent) {
       .lerp(cream,.82*smooth(47,32,y)*smooth(143,126,z))
       .multiplyScalar(span(.7,1.05))
   }
+  // Preserve the facial fur, whiskers and brow when grooming the back.
+  seed=2428113829
   loft(face,skull,72,4,shade,{
     density:p=>crest(p)?.183:p.z<44?.38:1.98,
     emit:(p,n,c)=>{
